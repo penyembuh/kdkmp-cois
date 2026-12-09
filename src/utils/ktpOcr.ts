@@ -692,7 +692,7 @@ export async function scanKtpWithGemini(
   const sw = Math.max(10, Math.round(cropRect.w * img.naturalWidth));
   const sh = Math.max(10, Math.round(cropRect.h * img.naturalHeight));
 
-  const maxW = 1280;
+  const maxW = 960;
   const scale = sw > maxW ? maxW / sw : 1;
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(sw * scale);
@@ -701,10 +701,10 @@ export async function scanKtpWithGemini(
   if (!ctx) throw new Error('Canvas tidak tersedia');
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
-  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.78);
   const base64Data = jpegDataUrl.split(',')[1];
 
-  onProgress?.('Membaca KTP dengan Gemini AI Vision...', 55);
+  onProgress?.('Mengirim foto ke Gemini AI Vision...', 45);
 
   const keyParam = encodeURIComponent(apiKey.trim());
   const requestBody = JSON.stringify({
@@ -712,7 +712,7 @@ export async function scanKtpWithGemini(
       {
         parts: [
           {
-            text: 'Baca foto KTP Indonesia ini dengan sangat teliti. Kembalikan HANYA JSON valid dengan format: {"nik":"16 digit angka saja atau null","nama":"nama lengkap sesuai KTP atau null","alamat":"alamat jalan/kp/desa/kecamatan atau null","rtRw":"format 001/002 atau null"}. Jangan tambahkan teks lain atau markdown.',
+            text: 'Baca foto KTP Indonesia ini dengan sangat teliti. Kembalikan HANYA JSON valid: {"nik":"16 digit angka saja atau null","nama":"nama lengkap sesuai KTP atau null","alamat":"alamat jalan/kp/desa/kecamatan atau null","rtRw":"format 001/002 atau null"}.',
           },
           {
             inlineData: {
@@ -725,21 +725,38 @@ export async function scanKtpWithGemini(
     ],
     generationConfig: {
       temperature: 0,
+      maxOutputTokens: 256,
       responseMimeType: 'application/json',
     },
   });
 
-  // Auto-discover available Gemini Flash model if default alias returns 404
+  const fetchWithTimeout = async (url: string, init?: RequestInit, ms = 20000) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      return await fetch(url, { ...init, signal: ctrl.signal });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error(
+          'Koneksi ke Gemini AI melebihi 20 detik (internet lambat). Coba lagi atau klik Scan Area Kotak.'
+        );
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  // Fastest non-thinking Flash models first
   const candidateModels = [
-    'gemini-flash-latest',
     'gemini-2.5-flash-lite',
+    'gemini-flash-latest',
     'gemini-3-flash-preview',
-    'gemini-2.5-flash',
   ];
 
   const tryCallModel = async (modelId: string) => {
     const cleanId = modelId.replace(/^models\//, '');
-    return fetch(
+    return fetchWithTimeout(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         cleanId
       )}:generateContent?key=${keyParam}`,
@@ -747,12 +764,15 @@ export async function scanKtpWithGemini(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: requestBody,
-      }
+      },
+      20000
     );
   };
 
   let response: Response | null = null;
-  for (const model of candidateModels) {
+  for (let i = 0; i < candidateModels.length; i++) {
+    const model = candidateModels[i];
+    onProgress?.(`Membaca KTP (${model})...`, 55 + i * 10);
     const res = await tryCallModel(model);
     if (res.ok) {
       response = res;
@@ -771,9 +791,11 @@ export async function scanKtpWithGemini(
 
   // If all static aliases returned 404, query the account's live model list and pick the best Flash model
   if (response && response.status === 404) {
-    onProgress?.('Mencari model Gemini Vision yang aktif...', 65);
-    const listRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${keyParam}`
+    onProgress?.('Mencari model Gemini Vision yang aktif...', 80);
+    const listRes = await fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${keyParam}`,
+      undefined,
+      15000
     );
     if (listRes.ok) {
       const listJson = await listRes.json();
