@@ -14,11 +14,18 @@ export interface KtpScanResult {
 }
 
 export function getLocalOcrBaseUrl(): string {
-  const host =
-    typeof window !== 'undefined' && window.location.hostname
-      ? window.location.hostname
-      : 'localhost';
-  return `http://${host}:8765`;
+  if (typeof window !== 'undefined' && window.location.hostname) {
+    const h = window.location.hostname;
+    // Use same LAN host when running locally/LAN; fallback to localhost when hosted on Netlify/Vercel
+    if (
+      h === 'localhost' ||
+      h === '127.0.0.1' ||
+      /^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)
+    ) {
+      return `http://${h}:8765`;
+    }
+  }
+  return 'http://localhost:8765';
 }
 
 export async function checkLocalOcrHealth(): Promise<boolean> {
@@ -699,43 +706,114 @@ export async function scanKtpWithGemini(
 
   onProgress?.('Membaca KTP dengan Gemini AI Vision...', 55);
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-      apiKey.trim()
-    )}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
+  const keyParam = encodeURIComponent(apiKey.trim());
+  const requestBody = JSON.stringify({
+    contents: [
+      {
+        parts: [
           {
-            parts: [
-              {
-                text: 'Baca foto KTP Indonesia ini dengan sangat teliti. Kembalikan HANYA JSON valid dengan format: {"nik":"16 digit angka saja atau null","nama":"nama lengkap sesuai KTP atau null","alamat":"alamat jalan/kp/desa/kecamatan atau null","rtRw":"format 001/002 atau null"}. Jangan tambahkan teks lain atau markdown.',
-              },
-              {
-                inlineData: {
-                  mimeType: 'image/jpeg',
-                  data: base64Data,
-                },
-              },
-            ],
+            text: 'Baca foto KTP Indonesia ini dengan sangat teliti. Kembalikan HANYA JSON valid dengan format: {"nik":"16 digit angka saja atau null","nama":"nama lengkap sesuai KTP atau null","alamat":"alamat jalan/kp/desa/kecamatan atau null","rtRw":"format 001/002 atau null"}. Jangan tambahkan teks lain atau markdown.',
+          },
+          {
+            inlineData: {
+              mimeType: 'image/jpeg',
+              data: base64Data,
+            },
           },
         ],
-        generationConfig: {
-          temperature: 0,
-          responseMimeType: 'application/json',
-        },
-      }),
-    }
-  );
+      },
+    ],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: 'application/json',
+    },
+  });
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
+  // Auto-discover available Gemini Flash model if default alias returns 404
+  const candidateModels = [
+    'gemini-flash-latest',
+    'gemini-2.5-flash-lite',
+    'gemini-3-flash-preview',
+    'gemini-2.5-flash',
+  ];
+
+  const tryCallModel = async (modelId: string) => {
+    const cleanId = modelId.replace(/^models\//, '');
+    return fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        cleanId
+      )}:generateContent?key=${keyParam}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+      }
+    );
+  };
+
+  let response: Response | null = null;
+  for (const model of candidateModels) {
+    const res = await tryCallModel(model);
+    if (res.ok) {
+      response = res;
+      break;
+    }
+    if (res.status === 400 || res.status === 403) {
+      response = res;
+      break;
+    }
+    if (res.status !== 404) {
+      response = res;
+      break;
+    }
+    response = res;
+  }
+
+  // If all static aliases returned 404, query the account's live model list and pick the best Flash model
+  if (response && response.status === 404) {
+    onProgress?.('Mencari model Gemini Vision yang aktif...', 65);
+    const listRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${keyParam}`
+    );
+    if (listRes.ok) {
+      const listJson = await listRes.json();
+      const models: Array<{
+        name?: string;
+        supportedGenerationMethods?: string[];
+      }> = Array.isArray(listJson?.models) ? listJson.models : [];
+
+      const usable = models
+        .filter(
+          (m) =>
+            m.name &&
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes('generateContent') &&
+            /gemini/i.test(m.name) &&
+            !/embedding|tts|imagen|veo/i.test(m.name)
+        )
+        .sort((a, b) => {
+          const aFlash = /flash/i.test(a.name || '') ? 1 : 0;
+          const bFlash = /flash/i.test(b.name || '') ? 1 : 0;
+          if (aFlash !== bFlash) return bFlash - aFlash;
+          return (b.name || '').localeCompare(a.name || '');
+        });
+
+      for (const m of usable.slice(0, 3)) {
+        if (!m.name) continue;
+        const res = await tryCallModel(m.name);
+        response = res;
+        if (res.ok || (res.status !== 404 && res.status !== 400)) break;
+      }
+    }
+  }
+
+  if (!response || !response.ok) {
+    const status = response?.status ?? 0;
+    const errText = response ? await response.text().catch(() => '') : '';
     throw new Error(
-      response.status === 400 || response.status === 403
+      status === 400 || status === 403
         ? 'API Key Gemini tidak valid atau ditolak. Periksa API Key Anda di Pengaturan.'
-        : `Gagal menghubungi Gemini API (${response.status}): ${errText.slice(0, 120)}`
+        : `Gagal menghubungi Gemini API (${status}): ${errText.slice(0, 160)}`
     );
   }
 
