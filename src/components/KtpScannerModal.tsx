@@ -5,6 +5,7 @@ import {
   Camera,
   CheckCircle2,
   Crop,
+  FlipHorizontal2,
   KeyRound,
   Loader2,
   RefreshCw,
@@ -99,6 +100,13 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
+  const [flipCamera, setFlipCamera] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('kmp_camera_flip_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [cropRect, setCropRect] = useState<NormalizedRect>(DEFAULT_FULL_RECT);
@@ -378,13 +386,27 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   const handleCaptureCamera = async () => {
     const video = videoRef.current;
     if (!video || !video.videoWidth) return;
-    const dataUrl = await sourceToDataUrl(video);
+    const dataUrl = await sourceToDataUrl(video, {
+      flipHorizontal: flipCamera,
+    });
     stopCamera();
     const initialRect =
       focusMode === 'nik-only' ? DEFAULT_NIK_RECT : DEFAULT_FULL_RECT;
     setImageUrl(dataUrl);
     setCropRect(initialRect);
     await runScan(dataUrl, initialRect, focusMode, useAiVision);
+  };
+
+  const toggleFlipCamera = () => {
+    setFlipCamera((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kmp_camera_flip_v1', String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -638,8 +660,23 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
                       ref={videoRef}
                       playsInline
                       muted
-                      className="h-full w-full object-cover"
+                      className={`h-full w-full object-cover ${
+                        flipCamera ? '-scale-x-100' : ''
+                      }`}
                     />
+                    <button
+                      type="button"
+                      onClick={toggleFlipCamera}
+                      className={`absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold shadow transition ${
+                        flipCamera
+                          ? 'bg-red-600 text-white'
+                          : 'bg-slate-900/80 text-white hover:bg-slate-900'
+                      }`}
+                      title="Balik tampilan kamera secara horizontal jika gambar terlihat mirror/terbalik"
+                    >
+                      <FlipHorizontal2 className="h-3.5 w-3.5" />
+                      {flipCamera ? 'Mirror Dibalik' : 'Balik Mirror'}
+                    </button>
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
                       <div className="h-[86%] w-[90%] rounded-xl border-2 border-dashed border-white/90 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]">
                         <div className="flex h-full items-end justify-center pb-2">

@@ -115,7 +115,8 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 }
 
 export async function sourceToDataUrl(
-  source: HTMLVideoElement | Blob
+  source: HTMLVideoElement | Blob,
+  options?: { flipHorizontal?: boolean }
 ): Promise<string> {
   if (source instanceof Blob) {
     return new Promise((resolve, reject) => {
@@ -131,6 +132,10 @@ export async function sourceToDataUrl(
   canvas.height = source.videoHeight;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas tidak tersedia');
+  if (options?.flipHorizontal) {
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+  }
   ctx.drawImage(source, 0, 0);
   return canvas.toDataURL('image/jpeg', 0.95);
 }
