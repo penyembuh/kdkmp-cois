@@ -675,8 +675,143 @@ export async function scanKtpWithTesseract(
   }
 }
 
+const GEMINI_MODEL_CACHE_KEY = 'kmp_gemini_working_model_v1';
+
+async function fetchWithTimeout(
+  url: string,
+  init?: RequestInit,
+  ms = 20000
+): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new Error(
+        'Koneksi ke Gemini AI melebihi 20 detik (internet lambat). Coba lagi.'
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function listUsableGeminiModels(apiKey: string): Promise<string[]> {
+  const keyParam = encodeURIComponent(apiKey.trim());
+  const listRes = await fetchWithTimeout(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${keyParam}`,
+    undefined,
+    15000
+  );
+  if (!listRes.ok) {
+    if (listRes.status === 400 || listRes.status === 403) {
+      throw new Error(
+        'API Key AI Studio tidak valid atau ditolak. Pastikan Anda menyalin API Key yang benar dari aistudio.google.com/apikey.'
+      );
+    }
+    throw new Error(`Gagal memeriksa daftar model Gemini (${listRes.status})`);
+  }
+  const listJson = await listRes.json();
+  const models: Array<{
+    name?: string;
+    supportedGenerationMethods?: string[];
+  }> = Array.isArray(listJson?.models) ? listJson.models : [];
+
+  return models
+    .filter(
+      (m) =>
+        m.name &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        /gemini/i.test(m.name) &&
+        !/embedding|tts|imagen|veo|robotics|computer-use/i.test(m.name)
+    )
+    .map((m) => String(m.name).replace(/^models\//, ''))
+    .sort((a, b) => {
+      const score = (id: string) => {
+        let s = 0;
+        if (/flash-lite/i.test(id)) s += 40;
+        else if (/flash/i.test(id)) s += 30;
+        if (/latest/i.test(id)) s += 10;
+        if (/2\.5|3\./i.test(id)) s += 5;
+        if (/exp|preview/i.test(id)) s -= 3;
+        return s;
+      };
+      return score(b) - score(a);
+    });
+}
+
 /**
- * Optional High-Accuracy AI Vision OCR using user's Gemini API Key.
+ * Verify a Gemini AI Studio API Key and cache the fastest working Flash model.
+ */
+export async function testGeminiApiKey(
+  apiKey: string
+): Promise<{ ok: boolean; model?: string; error?: string }> {
+  const trimmed = apiKey.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'API Key masih kosong.' };
+  }
+  try {
+    const models = await listUsableGeminiModels(trimmed);
+    if (models.length === 0) {
+      return {
+        ok: false,
+        error: 'Tidak ditemukan model Gemini Vision yang aktif pada API Key ini.',
+      };
+    }
+
+    const keyParam = encodeURIComponent(trimmed);
+    for (const model of models.slice(0, 4)) {
+      const res = await fetchWithTimeout(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          model
+        )}:generateContent?key=${keyParam}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: 'Balas: OK' }] }],
+            generationConfig: { maxOutputTokens: 8, temperature: 0 },
+          }),
+        },
+        15000
+      );
+      if (res.ok) {
+        try {
+          localStorage.setItem(GEMINI_MODEL_CACHE_KEY, model);
+        } catch {
+          // ignore storage error
+        }
+        return { ok: true, model };
+      }
+      if (res.status === 400 || res.status === 403) {
+        return {
+          ok: false,
+          error: 'API Key ditolak oleh Google AI Studio. Periksa kembali key Anda.',
+        };
+      }
+    }
+    return {
+      ok: false,
+      error:
+        'Semua model sedang sibuk atau terkena batas kuota (429). Coba lagi 1 menit lagi.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error ? err.message : 'Gagal terhubung ke Google AI Studio.',
+    };
+  }
+}
+
+/**
+ * High-Accuracy AI Vision OCR using Google AI Studio (Gemini API):
+ * - Caches the verified fastest Flash model for instant 1-2s scans
+ * - Auto-falls back across available Flash models on 404/429/503
+ * - Extracts NIK, Nama, Alamat, RT/RW, Kel/Desa, Kecamatan + generates zoomed NIK strip preview
  */
 export async function scanKtpWithGemini(
   imageDataUrl: string,
@@ -701,10 +836,29 @@ export async function scanKtpWithGemini(
   if (!ctx) throw new Error('Canvas tidak tersedia');
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
 
-  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.78);
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.8);
   const base64Data = jpegDataUrl.split(',')[1];
 
-  onProgress?.('Mengirim foto ke Gemini AI Vision...', 45);
+  // Also generate a zoomed upper-NIK strip crop for cashier visual verification
+  let nikCropUrl: string | null = null;
+  try {
+    const nikCanvas = document.createElement('canvas');
+    const nx = Math.round(canvas.width * 0.08);
+    const ny = Math.round(canvas.height * 0.12);
+    const nw = Math.max(10, Math.round(canvas.width * 0.64));
+    const nh = Math.max(10, Math.round(canvas.height * 0.18));
+    nikCanvas.width = nw;
+    nikCanvas.height = nh;
+    const nctx = nikCanvas.getContext('2d');
+    if (nctx) {
+      nctx.drawImage(canvas, nx, ny, nw, nh, 0, 0, nw, nh);
+      nikCropUrl = nikCanvas.toDataURL('image/jpeg', 0.88);
+    }
+  } catch {
+    nikCropUrl = null;
+  }
+
+  onProgress?.('Mengirim foto ke Google AI Studio...', 45);
 
   const keyParam = encodeURIComponent(apiKey.trim());
   const requestBody = JSON.stringify({
@@ -712,7 +866,7 @@ export async function scanKtpWithGemini(
       {
         parts: [
           {
-            text: 'Baca foto KTP Indonesia ini dengan sangat teliti. Kembalikan HANYA JSON valid: {"nik":"16 digit angka saja atau null","nama":"nama lengkap sesuai KTP atau null","alamat":"alamat jalan/kp/desa/kecamatan atau null","rtRw":"format 001/002 atau null"}.',
+            text: 'Baca foto e-KTP Indonesia ini dengan sangat teliti (meski miring atau agak buram). Kembalikan HANYA JSON valid dengan format persis: {"nik":"16 digit angka saja tanpa spasi atau null","nama":"NAMA LENGKAP HURUF KAPITAL atau null","alamat":"alamat jalan/kampung atau null","rtRw":"format 000/000 atau null","kelDesa":"nama kelurahan/desa atau null","kecamatan":"nama kecamatan atau null"}. Jangan tambahkan teks lain.',
           },
           {
             inlineData: {
@@ -725,34 +879,26 @@ export async function scanKtpWithGemini(
     ],
     generationConfig: {
       temperature: 0,
-      maxOutputTokens: 256,
+      maxOutputTokens: 300,
       responseMimeType: 'application/json',
     },
   });
 
-  const fetchWithTimeout = async (url: string, init?: RequestInit, ms = 20000) => {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), ms);
-    try {
-      return await fetch(url, { ...init, signal: ctrl.signal });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw new Error(
-          'Koneksi ke Gemini AI melebihi 20 detik (internet lambat). Coba lagi atau klik Scan Area Kotak.'
-        );
-      }
-      throw err;
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  // Build ordered candidate list starting with cached working model
+  let cachedModel: string | null = null;
+  try {
+    cachedModel = localStorage.getItem(GEMINI_MODEL_CACHE_KEY);
+  } catch {
+    cachedModel = null;
+  }
 
-  // Fastest non-thinking Flash models first
-  const candidateModels = [
+  const baseCandidates = [
+    ...(cachedModel ? [cachedModel] : []),
     'gemini-2.5-flash-lite',
     'gemini-flash-latest',
     'gemini-3-flash-preview',
   ];
+  const candidateModels = Array.from(new Set(baseCandidates));
 
   const tryCallModel = async (modelId: string) => {
     const cleanId = modelId.replace(/^models\//, '');
@@ -770,92 +916,113 @@ export async function scanKtpWithGemini(
   };
 
   let response: Response | null = null;
+  let usedModel = '';
+
   for (let i = 0; i < candidateModels.length; i++) {
     const model = candidateModels[i];
     onProgress?.(`Membaca KTP (${model})...`, 55 + i * 10);
     const res = await tryCallModel(model);
+    response = res;
     if (res.ok) {
-      response = res;
+      usedModel = model;
       break;
     }
     if (res.status === 400 || res.status === 403) {
-      response = res;
       break;
     }
-    if (res.status !== 404) {
-      response = res;
+    // Retry next model on 404 (deprecated), 429 (rate limit), or 503 (overloaded)
+    if (res.status !== 404 && res.status !== 429 && res.status !== 503) {
       break;
     }
-    response = res;
   }
 
-  // If all static aliases returned 404, query the account's live model list and pick the best Flash model
-  if (response && response.status === 404) {
-    onProgress?.('Mencari model Gemini Vision yang aktif...', 80);
-    const listRes = await fetchWithTimeout(
-      `https://generativelanguage.googleapis.com/v1beta/models?key=${keyParam}`,
-      undefined,
-      15000
-    );
-    if (listRes.ok) {
-      const listJson = await listRes.json();
-      const models: Array<{
-        name?: string;
-        supportedGenerationMethods?: string[];
-      }> = Array.isArray(listJson?.models) ? listJson.models : [];
-
-      const usable = models
-        .filter(
-          (m) =>
-            m.name &&
-            Array.isArray(m.supportedGenerationMethods) &&
-            m.supportedGenerationMethods.includes('generateContent') &&
-            /gemini/i.test(m.name) &&
-            !/embedding|tts|imagen|veo/i.test(m.name)
-        )
-        .sort((a, b) => {
-          const aFlash = /flash/i.test(a.name || '') ? 1 : 0;
-          const bFlash = /flash/i.test(b.name || '') ? 1 : 0;
-          if (aFlash !== bFlash) return bFlash - aFlash;
-          return (b.name || '').localeCompare(a.name || '');
-        });
-
-      for (const m of usable.slice(0, 3)) {
-        if (!m.name) continue;
-        const res = await tryCallModel(m.name);
-        response = res;
-        if (res.ok || (res.status !== 404 && res.status !== 400)) break;
+  // If static list failed with 404/429/503, query account's live usable model list
+  if (
+    response &&
+    !response.ok &&
+    (response.status === 404 || response.status === 429 || response.status === 503)
+  ) {
+    onProgress?.('Mencari model Gemini aktif lainnya...', 80);
+    const liveModels = await listUsableGeminiModels(apiKey);
+    const unseen = liveModels.filter((m) => !candidateModels.includes(m));
+    for (const m of unseen.slice(0, 3)) {
+      const res = await tryCallModel(m);
+      response = res;
+      if (res.ok) {
+        usedModel = m;
+        break;
       }
+      if (res.status === 400 || res.status === 403) break;
     }
   }
 
   if (!response || !response.ok) {
     const status = response?.status ?? 0;
     const errText = response ? await response.text().catch(() => '') : '';
+    if (status === 400 || status === 403) {
+      throw new Error(
+        'API Key AI Studio tidak valid atau ditolak. Periksa API Key Anda di tombol Mode AI Vision.'
+      );
+    }
+    if (status === 429) {
+      throw new Error(
+        'Batas kecepatan gratis Google AI Studio sementara tercapai (429). Tunggu 15–30 detik lalu klik Scan Area Kotak lagi.'
+      );
+    }
     throw new Error(
-      status === 400 || status === 403
-        ? 'API Key Gemini tidak valid atau ditolak. Periksa API Key Anda di Pengaturan.'
-        : `Gagal menghubungi Gemini API (${status}): ${errText.slice(0, 160)}`
+      `Gagal menghubungi Gemini API (${status}): ${errText.slice(0, 160)}`
     );
   }
 
-  onProgress?.('Memproses hasil...', 90);
+  if (usedModel) {
+    try {
+      localStorage.setItem(GEMINI_MODEL_CACHE_KEY, usedModel);
+    } catch {
+      // ignore
+    }
+  }
+
+  onProgress?.('Memproses hasil...', 92);
   const json = await response.json();
   const textOut: string =
     json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
 
-  const parsed = JSON.parse(textOut.replace(/```json|```/g, '').trim());
+  const cleanedJson = textOut
+    .replace(/```json/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  const jsonMatch = cleanedJson.match(/\{[\s\S]*\}/);
+  const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleanedJson);
+
   const rawNik = parsed.nik ? sanitizeNik(String(parsed.nik)) : null;
   const valid = rawNik ? parseAndValidateNik(rawNik).isValid : false;
+
+  const addrParts: string[] = [];
+  for (const field of [parsed.alamat, parsed.kelDesa, parsed.kecamatan]) {
+    const s = field && String(field).toLowerCase() !== 'null' ? String(field).trim() : '';
+    if (s && !addrParts.some((p) => p.toLowerCase() === s.toLowerCase())) {
+      addrParts.push(s);
+    }
+  }
+
+  const rtRwVal =
+    parsed.rtRw && String(parsed.rtRw).toLowerCase() !== 'null'
+      ? String(parsed.rtRw).trim()
+      : null;
 
   onProgress?.('Selesai', 100);
   return {
     nik: rawNik && rawNik.length > 0 ? rawNik : null,
     nikValid: valid,
-    nama: parsed.nama ? String(parsed.nama).trim() : null,
-    alamat: parsed.alamat ? String(parsed.alamat).trim() : null,
-    rtRw: parsed.rtRw ? String(parsed.rtRw).trim() : null,
-    rawText: textOut,
+    nikConfidence: valid ? 0.99 : 0.7,
+    nikCropUrl,
+    nama:
+      parsed.nama && String(parsed.nama).toLowerCase() !== 'null'
+        ? String(parsed.nama).trim()
+        : null,
+    alamat: addrParts.length > 0 ? addrParts.join(', ') : null,
+    rtRw: rtRwVal,
+    rawText: `[Model: ${usedModel}]\n${textOut}`,
     engine: 'gemini',
   };
 }

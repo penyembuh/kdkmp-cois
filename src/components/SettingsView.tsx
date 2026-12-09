@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Database,
   Download,
+  Loader2,
   Plus,
   RotateCcw,
   Save,
@@ -21,6 +22,7 @@ import {
 } from '../types';
 import { exportBackupJson } from '../utils/export';
 import { PRODUCT_COLOR_STYLES, ProductIconGlyph } from '../utils/productUi';
+import { testGeminiApiKey } from '../utils/ktpOcr';
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -65,6 +67,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestMsg, setKeyTestMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -565,18 +572,70 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
 
             <div className="rounded-xl border border-violet-100 bg-violet-50/50 p-3.5">
-              <label className="mb-1 block text-xs font-bold text-violet-900">
-                Gemini API Key untuk Scan KTP AI Vision (Opsional)
-              </label>
-              <input
-                type="password"
-                value={draft.geminiApiKey || ''}
-                onChange={(e) =>
-                  setDraft({ ...draft, geminiApiKey: e.target.value })
-                }
-                placeholder="Kosongkan jika sudah memakai AI OCR Lokal (RapidOCR)"
-                className="w-full rounded-xl border border-violet-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-violet-500 focus:outline-none"
-              />
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-bold text-violet-900">
+                  Google AI Studio API Key untuk Scan KTP AI Vision (Rekomendasi
+                  untuk Online)
+                </label>
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs font-bold text-violet-700 underline hover:text-violet-900"
+                >
+                  Ambil API Key Gratis →
+                </a>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="password"
+                  value={draft.geminiApiKey || ''}
+                  onChange={(e) => {
+                    setDraft({ ...draft, geminiApiKey: e.target.value });
+                    setKeyTestMsg(null);
+                  }}
+                  placeholder="Tempel AIza... dari aistudio.google.com/apikey"
+                  className="min-w-[220px] flex-1 rounded-xl border border-violet-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-violet-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={testingKey || !(draft.geminiApiKey || '').trim()}
+                  onClick={async () => {
+                    setTestingKey(true);
+                    setKeyTestMsg(null);
+                    const res = await testGeminiApiKey(
+                      draft.geminiApiKey || ''
+                    );
+                    setTestingKey(false);
+                    setKeyTestMsg(
+                      res.ok
+                        ? {
+                            ok: true,
+                            text: `Terhubung! Model aktif: ${res.model} (jangan lupa klik Simpan Semua Pengaturan)`,
+                          }
+                        : {
+                            ok: false,
+                            text: res.error || 'Gagal menguji API Key.',
+                          }
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-violet-300 bg-white px-3.5 py-2 text-xs font-bold text-violet-700 hover:bg-violet-100 disabled:opacity-40"
+                >
+                  {testingKey && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Tes Koneksi
+                </button>
+              </div>
+              {keyTestMsg && (
+                <p
+                  className={`mt-2 rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                    keyTestMsg.ok
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  {keyTestMsg.text}
+                </p>
+              )}
             </div>
           </div>
         </div>

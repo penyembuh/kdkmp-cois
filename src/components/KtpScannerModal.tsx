@@ -24,6 +24,7 @@ import {
   scanKtpWithLocalAi,
   scanKtpWithTesseract,
   sourceToDataUrl,
+  testGeminiApiKey,
 } from '../utils/ktpOcr';
 import { formatNik, parseAndValidateNik, sanitizeNik } from '../utils/nik';
 
@@ -90,6 +91,11 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   const [localAiOnline, setLocalAiOnline] = useState(false);
   const [localApiKey, setLocalApiKey] = useState(geminiApiKey);
   const [showKeyInput, setShowKeyInput] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestMsg, setKeyTestMsg] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
@@ -418,7 +424,29 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
     const trimmed = localApiKey.trim();
     onSaveApiKey?.(trimmed);
     setUseAiVision(Boolean(trimmed));
+    setKeyTestMsg(null);
     setShowKeyInput(false);
+  };
+
+  const handleTestKey = async () => {
+    setTestingKey(true);
+    setKeyTestMsg(null);
+    const res = await testGeminiApiKey(localApiKey);
+    setTestingKey(false);
+    if (res.ok) {
+      const trimmed = localApiKey.trim();
+      onSaveApiKey?.(trimmed);
+      setUseAiVision(true);
+      setKeyTestMsg({
+        ok: true,
+        text: `Berhasil terhubung & disimpan! Model aktif: ${res.model}`,
+      });
+    } else {
+      setKeyTestMsg({
+        ok: false,
+        text: res.error || 'Gagal menguji API Key.',
+      });
+    }
   };
 
   const nikValidation = parseAndValidateNik(editedNik);
@@ -489,31 +517,63 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
         {/* Optional Gemini AI Vision Setup Bar */}
         {showKeyInput && (
           <div className="border-b border-violet-100 bg-violet-50/70 px-5 py-3 text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-violet-900">
-              <KeyRound className="h-3.5 w-3.5" />
-              Gemini API Key (Opsional — Gratis di aistudio.google.com)
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-bold text-violet-900">
+                <KeyRound className="h-3.5 w-3.5" />
+                Google AI Studio API Key (Gratis)
+              </div>
+              <a
+                href="https://aistudio.google.com/apikey"
+                target="_blank"
+                rel="noreferrer"
+                className="font-bold text-violet-700 underline hover:text-violet-900"
+              >
+                Ambil API Key Gratis →
+              </a>
             </div>
-            <p className="mt-0.5 text-violet-700">
-              OCR offline di browser sering kesulitan pada font e-KTP / pantulan
-              lampu. Dengan Gemini API Key, pembacaan NIK, Nama &amp; Alamat
-              menjadi jauh lebih akurat (~99%).
+            <p className="mt-1 text-violet-700">
+              Tempel API Key dari Google AI Studio untuk akurasi scan KTP ~99%
+              (NIK, Nama, Alamat, Desa, Kecamatan, RT/RW) di HP maupun laptop.
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <input
                 type="password"
                 value={localApiKey}
-                onChange={(e) => setLocalApiKey(e.target.value)}
-                placeholder="Tempel AIza... (kosongkan untuk kembali ke OCR lokal)"
-                className="min-w-[220px] flex-1 rounded-lg border border-violet-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-violet-500 focus:outline-none"
+                onChange={(e) => {
+                  setLocalApiKey(e.target.value);
+                  setKeyTestMsg(null);
+                }}
+                placeholder="Tempel AIza... (kosongkan untuk matikan AI Vision)"
+                className="min-w-[200px] flex-1 rounded-lg border border-violet-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-violet-500 focus:outline-none"
               />
+              <button
+                type="button"
+                disabled={testingKey || !localApiKey.trim()}
+                onClick={handleTestKey}
+                className="inline-flex items-center gap-1 rounded-lg border border-violet-300 bg-white px-3 py-1.5 font-bold text-violet-700 hover:bg-violet-100 disabled:opacity-40"
+              >
+                {testingKey && <Loader2 className="h-3 w-3 animate-spin" />}
+                Tes &amp; Simpan
+              </button>
               <button
                 type="button"
                 onClick={handleSaveInlineKey}
                 className="rounded-lg bg-violet-600 px-3.5 py-1.5 font-bold text-white hover:bg-violet-700"
               >
-                Simpan &amp; Gunakan
+                Simpan
               </button>
             </div>
+            {keyTestMsg && (
+              <p
+                className={`mt-2 rounded-lg px-2.5 py-1.5 font-semibold ${
+                  keyTestMsg.ok
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-red-100 text-red-700'
+                }`}
+              >
+                {keyTestMsg.text}
+              </p>
+            )}
           </div>
         )}
 
