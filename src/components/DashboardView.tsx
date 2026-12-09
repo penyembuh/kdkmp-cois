@@ -1,0 +1,254 @@
+import React, { useMemo } from 'react';
+import { ArrowRight, Receipt, TrendingUp, Users } from 'lucide-react';
+import { AppSettings, Citizen, Transaction } from '../types';
+import {
+  formatDateTime,
+  formatRupiah,
+  getPeriodStart,
+  getProductQtyInTx,
+} from '../utils/quota';
+import { formatNik } from '../utils/nik';
+import { PRODUCT_COLOR_STYLES, ProductIconGlyph } from '../utils/productUi';
+
+interface DashboardViewProps {
+  settings: AppSettings;
+  citizens: Citizen[];
+  transactions: Transaction[];
+  onGoToCheckNik: (nik?: string) => void;
+  onShowReceipt: (tx: Transaction) => void;
+}
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  settings,
+  citizens,
+  transactions,
+  onGoToCheckNik,
+  onShowReceipt,
+}) => {
+  const activeProducts = useMemo(
+    () => settings.products.filter((p) => p.enabled),
+    [settings.products]
+  );
+
+  const productColorMap = useMemo(
+    () => new Map(settings.products.map((p) => [p.id, p.color])),
+    [settings.products]
+  );
+
+  const stats = useMemo(() => {
+    const todayStart = getPeriodStart('daily');
+    const monthStart = getPeriodStart('monthly');
+
+    const todayTxs = transactions.filter(
+      (t) => new Date(t.createdAt) >= todayStart
+    );
+    const monthTxs = transactions.filter(
+      (t) => new Date(t.createdAt) >= monthStart
+    );
+
+    const productTotals = activeProducts.map((p) => ({
+      product: p,
+      todayQty: todayTxs.reduce((s, t) => s + getProductQtyInTx(t, p.id), 0),
+      monthQty: monthTxs.reduce((s, t) => s + getProductQtyInTx(t, p.id), 0),
+    }));
+
+    const todayRevenue = todayTxs.reduce((s, t) => s + t.grandTotal, 0);
+    const monthRevenue = monthTxs.reduce((s, t) => s + t.grandTotal, 0);
+    const uniqueBuyersToday = new Set(todayTxs.map((t) => t.nik)).size;
+
+    return {
+      todayCount: todayTxs.length,
+      uniqueBuyersToday,
+      todayRevenue,
+      monthRevenue,
+      productTotals,
+      recentTxs: [...transactions]
+        .sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+        .slice(0, 6),
+    };
+  }, [transactions, activeProducts]);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-900">
+            Ringkasan Penjualan
+          </h2>
+          <p className="text-sm text-slate-500">
+            Pantau penyaluran sembako {settings.koperasiName} hari ini dan bulan
+            ini.
+          </p>
+        </div>
+        <button
+          onClick={() => onGoToCheckNik()}
+          className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-red-700"
+        >
+          Cek NIK Baru
+          <ArrowRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Top Overview KPIs */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">
+              Omzet Hari Ini
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-100 text-red-700">
+              <TrendingUp className="h-5 w-5" />
+            </div>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold text-slate-900">
+            {formatRupiah(stats.todayRevenue)}
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Bulan ini:{' '}
+            <strong className="text-slate-700">
+              {formatRupiah(stats.monthRevenue)}
+            </strong>
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">
+              Warga Terdaftar
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
+              <Users className="h-5 w-5" />
+            </div>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold text-slate-900">
+            {citizens.length}{' '}
+            <span className="text-sm font-semibold text-slate-500">NIK</span>
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Transaksi hari ini:{' '}
+            <strong className="text-slate-700">
+              {stats.todayCount} ({stats.uniqueBuyersToday} NIK)
+            </strong>
+          </p>
+        </div>
+      </div>
+
+      {/* Per-Product Sales Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.productTotals.map(({ product, todayQty, monthQty }) => {
+          const style =
+            PRODUCT_COLOR_STYLES[product.color] || PRODUCT_COLOR_STYLES.amber;
+          return (
+            <div
+              key={product.id}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-xs font-semibold text-slate-500">
+                  {product.shortName} (Hari Ini)
+                </span>
+                <div
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${style.iconBg}`}
+                >
+                  <ProductIconGlyph icon={product.icon} className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-2xl font-extrabold text-slate-900">
+                {todayQty}{' '}
+                <span className="text-sm font-semibold text-slate-500">
+                  {product.unit}
+                </span>
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                Bulan ini:{' '}
+                <strong className="text-slate-700">
+                  {monthQty} {product.unit}
+                </strong>
+              </p>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Recent Transactions */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Receipt className="h-5 w-5 text-red-600" />
+            <h3 className="text-base font-extrabold text-slate-900">
+              Transaksi Terbaru
+            </h3>
+          </div>
+        </div>
+
+        {stats.recentTxs.length === 0 ? (
+          <p className="rounded-xl bg-slate-50 p-6 text-center text-sm text-slate-500">
+            Belum ada transaksi tercatat. Mulai dari menu Cek NIK.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-100 text-xs font-semibold text-slate-500">
+                  <th className="pb-3 pr-4">Waktu</th>
+                  <th className="pb-3 pr-4">Pembeli &amp; NIK</th>
+                  <th className="pb-3 pr-4">Item</th>
+                  <th className="pb-3 pr-4 text-right">Total</th>
+                  <th className="pb-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {stats.recentTxs.map((tx) => (
+                  <tr key={tx.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 pr-4 whitespace-nowrap text-xs text-slate-500">
+                      {formatDateTime(tx.createdAt)}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold text-slate-900">
+                        {tx.namaPembeli}
+                      </p>
+                      <p className="font-mono-nik text-xs text-slate-500">
+                        {formatNik(tx.nik)}
+                      </p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <div className="flex flex-wrap gap-1.5">
+                        {tx.items.map((item) => {
+                          const color =
+                            productColorMap.get(item.productId) || 'amber';
+                          const style = PRODUCT_COLOR_STYLES[color];
+                          return (
+                            <span
+                              key={item.productId}
+                              className={`rounded-md px-2 py-0.5 text-xs font-semibold ${style.badge}`}
+                            >
+                              {item.shortName} {item.qty} {item.unit}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </td>
+                    <td className="py-3 pr-4 text-right font-bold text-slate-900 whitespace-nowrap">
+                      {formatRupiah(tx.grandTotal)}
+                    </td>
+                    <td className="py-3 text-right whitespace-nowrap">
+                      <button
+                        onClick={() => onShowReceipt(tx)}
+                        className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                      >
+                        Struk
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+dist/
+.vite/
+.netlify/
+
+# Python OCR virtual environment & caches
+ocr-server/.venv/
+ocr-server/__pycache__/
+**/__pycache__/
+*.pyc
+
+# Environment & OS files
+.env
+.env.local
+.DS_Store
+Thumbs.db
+*.tsbuildinfo

@@ -1,0 +1,371 @@
+import React, { useEffect, useState } from 'react';
+import {
+  BarChart3,
+  History,
+  Menu,
+  ScanSearch,
+  Settings,
+  Users,
+  X,
+} from 'lucide-react';
+import { ActiveTab, AppSettings, Citizen, Transaction } from './types';
+import {
+  createSeedTransactions,
+  DEFAULT_SETTINGS,
+  migrateSettings,
+  migrateTransactions,
+  SEED_CITIZENS,
+} from './data/seed';
+import { CheckNikView } from './components/CheckNikView';
+import { DashboardView } from './components/DashboardView';
+import { TransactionsView } from './components/TransactionsView';
+import { CitizensView } from './components/CitizensView';
+import { SettingsView } from './components/SettingsView';
+import { ReceiptModal } from './components/ReceiptModal';
+
+const STORAGE_KEYS = {
+  settings: 'kmp_settings_v1',
+  citizens: 'kmp_citizens_v1',
+  transactions: 'kmp_transactions_v1',
+};
+
+function loadJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function App() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('cek-nik');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [settings, setSettings] = useState<AppSettings>(() =>
+    migrateSettings(loadJson(STORAGE_KEYS.settings, DEFAULT_SETTINGS))
+  );
+  const [citizens, setCitizens] = useState<Citizen[]>(() =>
+    loadJson(STORAGE_KEYS.citizens, SEED_CITIZENS)
+  );
+  const [transactions, setTransactions] = useState<Transaction[]>(() =>
+    migrateTransactions(
+      loadJson(STORAGE_KEYS.transactions, createSeedTransactions())
+    )
+  );
+
+  const [prefillNik, setPrefillNik] = useState<string | undefined>(undefined);
+  const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
+  }, [settings]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.citizens, JSON.stringify(citizens));
+  }, [citizens]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      STORAGE_KEYS.transactions,
+      JSON.stringify(transactions)
+    );
+  }, [transactions]);
+
+  const handleAddTransaction = (
+    payload: Omit<Transaction, 'id' | 'createdAt'>
+  ): Transaction => {
+    const nextNum = 1001 + transactions.length;
+    const newTx: Transaction = {
+      ...payload,
+      id: `TRX-${nextNum}-${Math.floor(10 + Math.random() * 89)}`,
+      createdAt: new Date().toISOString(),
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+    return newTx;
+  };
+
+  const handleDeleteTransaction = (id: string) => {
+    setTransactions((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const handleSaveCitizen = (citizen: Citizen) => {
+    setCitizens((prev) => {
+      const exists = prev.some((c) => c.nik === citizen.nik);
+      if (exists) {
+        return prev.map((c) => (c.nik === citizen.nik ? citizen : c));
+      }
+      return [citizen, ...prev];
+    });
+  };
+
+  const handleImportCitizens = (incoming: Citizen[]): number => {
+    let addedOrUpdated = 0;
+    setCitizens((prev) => {
+      const map = new Map(prev.map((c) => [c.nik, c]));
+      for (const item of incoming) {
+        map.set(item.nik, item);
+        addedOrUpdated++;
+      }
+      return Array.from(map.values());
+    });
+    return addedOrUpdated;
+  };
+
+  const handleDeleteCitizen = (nik: string) => {
+    setCitizens((prev) => prev.filter((c) => c.nik !== nik));
+  };
+
+  const handleGoToCheckNik = (nik?: string) => {
+    if (nik) setPrefillNik(nik);
+    setActiveTab('cek-nik');
+    setMobileMenuOpen(false);
+  };
+
+  const handleRestoreBackup = (payload: {
+    settings?: AppSettings;
+    citizens?: Citizen[];
+    transactions?: Transaction[];
+  }) => {
+    if (payload.settings) setSettings(migrateSettings(payload.settings));
+    if (payload.citizens) setCitizens(payload.citizens);
+    if (payload.transactions)
+      setTransactions(migrateTransactions(payload.transactions));
+  };
+
+  const handleResetSeed = () => {
+    setSettings(DEFAULT_SETTINGS);
+    setCitizens(SEED_CITIZENS);
+    setTransactions(createSeedTransactions());
+  };
+
+  const handleClearAll = () => {
+    setCitizens([]);
+    setTransactions([]);
+  };
+
+  const navItems: {
+    id: ActiveTab;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }[] = [
+    { id: 'cek-nik', label: 'Cek NIK & Kasir', icon: ScanSearch },
+    { id: 'ringkasan', label: 'Ringkasan', icon: BarChart3 },
+    {
+      id: 'riwayat',
+      label: 'Riwayat Transaksi',
+      icon: History,
+      badge: transactions.length,
+    },
+    {
+      id: 'warga',
+      label: 'Daftar Warga',
+      icon: Users,
+      badge: citizens.length,
+    },
+    { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Top Merah-Putih Accent Bar */}
+      <div className="h-1.5 w-full bg-linear-to-r from-red-700 via-red-600 to-red-500" />
+
+      {/* Mobile Header */}
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-xs font-extrabold text-white shadow-xs">
+            KMP
+          </div>
+          <div>
+            <h1 className="text-sm font-extrabold text-slate-900">
+              {settings.koperasiName}
+            </h1>
+            <p className="text-[11px] text-slate-500">Cek NIK Beras &amp; Gas</p>
+          </div>
+        </div>
+        <button
+          onClick={() => setMobileMenuOpen((v) => !v)}
+          className="rounded-xl border border-slate-200 p-2 text-slate-600"
+          aria-label="Menu"
+        >
+          {mobileMenuOpen ? (
+            <X className="h-5 w-5" />
+          ) : (
+            <Menu className="h-5 w-5" />
+          )}
+        </button>
+      </header>
+
+      <div className="mx-auto flex max-w-7xl">
+        {/* Sidebar */}
+        <aside
+          className={`${
+            mobileMenuOpen ? 'fixed inset-y-0 left-0 z-40 block' : 'hidden'
+          } w-68 shrink-0 border-r border-slate-200 bg-white lg:sticky lg:top-0 lg:block lg:h-[calc(100vh-6px)]`}
+        >
+          <div className="flex h-full flex-col p-5">
+            <div className="mb-7 flex items-center gap-3">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-red-600 text-sm font-extrabold text-white shadow-sm">
+                KMP
+              </div>
+              <div className="min-w-0">
+                <h1 className="truncate text-base font-extrabold text-slate-900">
+                  {settings.koperasiName}
+                </h1>
+                <p className="truncate text-xs text-slate-500">
+                  Cek NIK Sembako &amp; Subsidi
+                </p>
+              </div>
+            </div>
+
+            <nav className="flex-1 space-y-1.5">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => {
+                      setActiveTab(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
+                      active
+                        ? 'bg-red-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Icon className="h-4.5 w-4.5" />
+                      {item.label}
+                    </span>
+                    {item.badge !== undefined && (
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          active
+                            ? 'bg-red-500 text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Quota Summary Card in Sidebar */}
+            <div className="mt-6 rounded-2xl border border-red-100 bg-red-50/60 p-4 text-xs">
+              <p className="font-extrabold text-red-800">Aturan Kuota Aktif</p>
+              <div className="mt-2 space-y-1 text-slate-700">
+                {settings.products
+                  .filter((p) => p.enabled)
+                  .map((p) => (
+                    <p key={p.id}>
+                      {p.shortName}:{' '}
+                      <strong>
+                        {p.maxQuota} {p.unit}
+                      </strong>{' '}
+                      /{' '}
+                      {p.period === 'daily'
+                        ? 'hari'
+                        : p.period === 'weekly'
+                        ? 'minggu'
+                        : 'bulan'}
+                    </p>
+                  ))}
+                {settings.addressFilterEnabled && settings.allowedAddresses && (
+                  <p className="mt-2 border-t border-red-200/70 pt-2 text-red-900">
+                    Wilayah: <strong>{settings.allowedAddresses}</strong>
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Backdrop for mobile drawer */}
+        {mobileMenuOpen && (
+          <div
+            onClick={() => setMobileMenuOpen(false)}
+            className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
+          />
+        )}
+
+        {/* Main Content */}
+        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+          {activeTab === 'cek-nik' && (
+            <CheckNikView
+              initialNik={prefillNik}
+              onClearInitialNik={() => setPrefillNik(undefined)}
+              settings={settings}
+              citizens={citizens}
+              transactions={transactions}
+              onAddTransaction={handleAddTransaction}
+              onSaveCitizen={handleSaveCitizen}
+              onSaveGeminiKey={(key) =>
+                setSettings((prev) => ({ ...prev, geminiApiKey: key }))
+              }
+              onShowReceipt={setReceiptTx}
+            />
+          )}
+
+          {activeTab === 'ringkasan' && (
+            <DashboardView
+              settings={settings}
+              citizens={citizens}
+              transactions={transactions}
+              onGoToCheckNik={handleGoToCheckNik}
+              onShowReceipt={setReceiptTx}
+            />
+          )}
+
+          {activeTab === 'riwayat' && (
+            <TransactionsView
+              settings={settings}
+              transactions={transactions}
+              onDeleteTransaction={handleDeleteTransaction}
+              onShowReceipt={setReceiptTx}
+            />
+          )}
+
+          {activeTab === 'warga' && (
+            <CitizensView
+              citizens={citizens}
+              transactions={transactions}
+              settings={settings}
+              onSaveCitizen={handleSaveCitizen}
+              onImportCitizens={handleImportCitizens}
+              onDeleteCitizen={handleDeleteCitizen}
+              onCheckNik={(nik) => handleGoToCheckNik(nik)}
+            />
+          )}
+
+          {activeTab === 'pengaturan' && (
+            <SettingsView
+              settings={settings}
+              citizens={citizens}
+              transactions={transactions}
+              onSaveSettings={setSettings}
+              onRestoreBackup={handleRestoreBackup}
+              onResetSeed={handleResetSeed}
+              onClearAll={handleClearAll}
+            />
+          )}
+        </main>
+      </div>
+
+      <ReceiptModal
+        transaction={receiptTx}
+        settings={settings}
+        onClose={() => setReceiptTx(null)}
+      />
+    </div>
+  );
+}
+
+export default App;
