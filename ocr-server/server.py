@@ -349,6 +349,82 @@ def scan_ktp(req: ScanRequest):
     }
 
 
+@app.post("/scan-kk")
+def scan_kk(req: ScanRequest):
+    try:
+        raw_b64 = req.imageBase64
+        if "," in raw_b64:
+            raw_b64 = raw_b64.split(",", 1)[1]
+        img_bytes = base64.b64decode(raw_b64)
+        img = Image.open(io.BytesIO(img_bytes))
+        img = ImageOps.exif_transpose(img)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Gambar KK tidak valid: {exc}")
+
+    if img.width < 1600:
+        scale = 1600 / max(1, img.width)
+        img = img.resize(
+            (int(img.width * scale), int(img.height * scale)),
+            Image.Resampling.LANCZOS,
+        )
+
+    items, base_fields = run_rapidocr_on_image(img)
+
+    heights = sorted(it["geo"]["h"] for it in items)
+    med_h = heights[len(heights) // 2] if heights else 20.0
+
+    # Find all 16-digit sequences sorted top-to-bottom
+    digit_boxes = []
+    for it in items:
+        digits = re.sub(r"\D", "", fix_digits(it["text"]))
+        if len(digits) == 16:
+            digit_boxes.append((it, digits))
+    digit_boxes.sort(key=lambda pair: pair[0]["geo"]["cy"])
+
+    no_kk: Optional[str] = None
+    members: List[Dict[str, str]] = []
+    seen = set()
+
+    for idx, (it, digits) in enumerate(digit_boxes):
+        # The topmost 16-digit number in KK header is No. KK
+        if idx == 0 and it["geo"]["cy"] < img.height * 0.35:
+            no_kk = digits
+            continue
+        if digits in seen or digits == no_kk:
+            continue
+        seen.add(digits)
+        # Look for member name on the same row to the left of the NIK column
+        g = it["geo"]
+        left_boxes = [
+            other
+            for other in items
+            if other is not it
+            and other["geo"]["x2"] < g["x1"] + med_h
+            and abs(other["geo"]["cy"] - g["cy"]) <= max(g["h"] * 0.8, med_h * 0.8)
+            and len(re.sub(r"[^A-Za-z]", "", other["text"])) >= 3
+        ]
+        left_boxes.sort(key=lambda x: x["geo"]["x1"])
+        member_name = " ".join(clean_text(b["text"]) for b in left_boxes).strip()
+        member_name = re.sub(r"^\d+[\s.)\-]*", "", member_name).strip()
+        members.append(
+            {
+                "nama": member_name or f"Anggota {len(members) + 1}",
+                "nik": digits,
+            }
+        )
+
+    raw_text = "\n".join(f"{it['text']} ({it['score']:.2f})" for it in items)
+    return {
+        "noKk": no_kk,
+        "kepalaKeluarga": members[0]["nama"] if members else base_fields.get("nama"),
+        "alamat": base_fields.get("alamat"),
+        "rtRw": base_fields.get("rtRw"),
+        "members": members,
+        "rawText": raw_text,
+        "engine": "rapidocr",
+    }
+
+
 if __name__ == "__main__":
     import uvicorn
 

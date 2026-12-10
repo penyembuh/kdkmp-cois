@@ -307,6 +307,7 @@ export function App() {
               transactions={transactions}
               onAddTransaction={handleAddTransaction}
               onSaveCitizen={handleSaveCitizen}
+              onImportCitizens={handleImportCitizens}
               onSaveGeminiKey={(key) =>
                 setSettings((prev) => ({ ...prev, geminiApiKey: key }))
               }

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Camera,
   CheckCircle2,
+  FileText,
   History,
   MapPin,
   Minus,
@@ -25,7 +26,7 @@ import {
 } from '../utils/quota';
 import { PRODUCT_COLOR_STYLES, ProductIconGlyph } from '../utils/productUi';
 import { checkAddressEligibility } from '../utils/address';
-import { KtpScannerModal } from './KtpScannerModal';
+import { KtpScannerModal, ScanDocType } from './KtpScannerModal';
 
 interface CheckNikViewProps {
   initialNik?: string;
@@ -35,6 +36,7 @@ interface CheckNikViewProps {
   transactions: Transaction[];
   onAddTransaction: (tx: Omit<Transaction, 'id' | 'createdAt'>) => Transaction;
   onSaveCitizen: (citizen: Citizen) => void;
+  onImportCitizens: (citizens: Citizen[]) => number;
   onSaveGeminiKey: (key: string) => void;
   onShowReceipt: (tx: Transaction) => void;
 }
@@ -47,6 +49,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
   transactions,
   onAddTransaction,
   onSaveCitizen,
+  onImportCitizens,
   onSaveGeminiKey,
   onShowReceipt,
 }) => {
@@ -59,6 +62,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerDocType, setScannerDocType] = useState<ScanDocType>('ktp');
 
   const inputRef = useRef<HTMLInputElement>(null);
   const scannedMetaRef = useRef<{
@@ -336,14 +340,30 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setScannerOpen(true)}
-            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-red-600 px-5 py-4 text-sm font-bold text-white shadow-xs transition hover:bg-red-700 sm:px-6"
-          >
-            <Camera className="h-5 w-5" />
-            <span>Scan KTP</span>
-          </button>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setScannerDocType('ktp');
+                setScannerOpen(true);
+              }}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-4 text-sm font-bold text-white shadow-xs transition hover:bg-red-700 sm:flex-initial sm:px-5"
+            >
+              <Camera className="h-5 w-5" />
+              <span>Scan KTP</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setScannerDocType('kk');
+                setScannerOpen(true);
+              }}
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-4 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 sm:flex-initial sm:px-5"
+            >
+              <FileText className="h-5 w-5" />
+              <span>Scan KK</span>
+            </button>
+          </div>
         </div>
 
         {!nikInput && citizens.length > 0 && (
@@ -782,11 +802,13 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
 
       <KtpScannerModal
         open={scannerOpen}
+        initialDocType={scannerDocType}
         citizens={citizens}
         addressFilterEnabled={settings.addressFilterEnabled}
         allowedAddresses={settings.allowedAddresses}
         geminiApiKey={settings.geminiApiKey}
         onSaveApiKey={onSaveGeminiKey}
+        onSaveKkMembers={onImportCitizens}
         onClose={() => setScannerOpen(false)}
         onApplyScan={(data) => {
           scannedMetaRef.current = data;

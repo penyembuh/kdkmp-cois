@@ -13,6 +13,22 @@ export interface KtpScanResult {
   engine: 'rapidocr' | 'tesseract' | 'gemini';
 }
 
+export interface KkMember {
+  nama: string;
+  nik: string;
+  nikValid: boolean;
+}
+
+export interface KkScanResult {
+  noKk: string | null;
+  kepalaKeluarga: string | null;
+  alamat: string | null;
+  rtRw: string | null;
+  members: KkMember[];
+  rawText: string;
+  engine: 'rapidocr' | 'tesseract' | 'gemini';
+}
+
 export function getLocalOcrBaseUrl(): string {
   if (typeof window !== 'undefined' && window.location.hostname) {
     const h = window.location.hostname;
@@ -1027,6 +1043,386 @@ export async function scanKtpWithGemini(
         : null,
     alamat: addrParts.length > 0 ? addrParts.join(', ') : null,
     rtRw: rtRwVal,
+    rawText: `[Model: ${usedModel}]\n${textOut}`,
+    engine: 'gemini',
+  };
+}
+
+
+/**
+ * Scan Kartu Keluarga (KK) using Local RapidOCR server (POST /scan-kk).
+ */
+export async function scanKkWithLocalAi(
+  imageDataUrl: string,
+  cropRect: NormalizedRect,
+  onProgress?: (status: string, progress: number) => void
+): Promise<KkScanResult> {
+  onProgress?.('Menyiapkan foto Kartu Keluarga...', 20);
+
+  const img = await loadImage(imageDataUrl);
+  const sx = Math.max(0, Math.round(cropRect.x * img.naturalWidth));
+  const sy = Math.max(0, Math.round(cropRect.y * img.naturalHeight));
+  const sw = Math.max(10, Math.round(cropRect.w * img.naturalWidth));
+  const sh = Math.max(10, Math.round(cropRect.h * img.naturalHeight));
+
+  const maxW = 1800;
+  const scale = sw > maxW ? maxW / sw : 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(sw * scale);
+  canvas.height = Math.round(sh * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas tidak tersedia');
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
+
+  onProgress?.('Membaca Kartu Keluarga dengan AI OCR Lokal...', 55);
+
+  const res = await fetchWithTimeout(
+    `${getLocalOcrBaseUrl()}/scan-kk`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64: jpegDataUrl }),
+    },
+    25000
+  );
+
+  if (!res.ok) {
+    throw new Error(`Server AI OCR lokal merespons error (${res.status})`);
+  }
+
+  onProgress?.('Memproses daftar anggota KK...', 90);
+  const data = await res.json();
+  const members: KkMember[] = Array.isArray(data.members)
+    ? data.members
+        .map((m: { nama?: string; nik?: string }) => {
+          const cleanNik = sanitizeNik(String(m.nik || ''));
+          return {
+            nama: String(m.nama || '').trim() || 'Anggota Keluarga',
+            nik: cleanNik,
+            nikValid: parseAndValidateNik(cleanNik).isValid,
+          };
+        })
+        .filter((m: KkMember) => m.nik.length > 0)
+    : [];
+
+  const noKk = data.noKk ? sanitizeNik(String(data.noKk)) : null;
+
+  onProgress?.('Selesai', 100);
+  return {
+    noKk: noKk && noKk.length > 0 ? noKk : null,
+    kepalaKeluarga: data.kepalaKeluarga
+      ? String(data.kepalaKeluarga).trim()
+      : members[0]?.nama || null,
+    alamat: data.alamat ? String(data.alamat).trim() : null,
+    rtRw: data.rtRw ? String(data.rtRw).trim() : null,
+    members,
+    rawText: String(data.rawText || ''),
+    engine: 'rapidocr',
+  };
+}
+
+/**
+ * Scan Kartu Keluarga (KK) using Browser Tesseract.js fallback.
+ */
+export async function scanKkWithTesseract(
+  imageDataUrl: string,
+  cropRect: NormalizedRect,
+  onProgress?: (status: string, progress: number) => void
+): Promise<KkScanResult> {
+  onProgress?.('Menyiapkan OCR browser untuk KK...', 15);
+
+  const worker = await createWorker('eng', 1, {
+    logger: (m) => {
+      if (m.status === 'recognizing text') {
+        onProgress?.(
+          'Membaca teks Kartu Keluarga...',
+          35 + Math.round((m.progress || 0) * 55)
+        );
+      }
+    },
+  });
+
+  try {
+    const prepped = await prepareCropForOcr(imageDataUrl, cropRect, {
+      targetWidth: 2000,
+      mode: 'adaptive',
+      tPercent: 0.11,
+      windowRadius: 28,
+    });
+
+    await worker.setParameters({
+      tessedit_char_whitelist: '',
+      tessedit_pageseg_mode: PSM.SINGLE_BLOCK,
+    });
+
+    const {
+      data: { text },
+    } = await worker.recognize(prepped);
+
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    let noKk: string | null = null;
+    const seenNiks = new Set<string>();
+    const members: KkMember[] = [];
+
+    for (const line of lines) {
+      const fixed = fixOcrDigits(line);
+      const digitMatches = fixed.match(/\d{16}/g) || [];
+      for (const cand of digitMatches) {
+        if (!noKk && /\bno\.?\s*[:.]?\s*\d|kartu\s*keluarga/i.test(line)) {
+          noKk = cand;
+          continue;
+        }
+        if (seenNiks.has(cand) || cand === noKk) continue;
+        const info = parseAndValidateNik(cand);
+        if (info.isValid) {
+          seenNiks.add(cand);
+          // Try to grab name text before the 16 digits on the same line
+          const beforeNik = line
+            .split(cand.slice(0, 6))[0]
+            .replace(/^\d+[\s.)\-]*/, '')
+            .replace(/[^A-Za-z\s.'-]/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+          members.push({
+            nama: beforeNik.length >= 3 ? beforeNik : `Anggota ${members.length + 1}`,
+            nik: cand,
+            nikValid: true,
+          });
+        } else if (!noKk) {
+          noKk = cand;
+        }
+      }
+    }
+
+    const bio = extractBiodata(text);
+    onProgress?.('Selesai', 100);
+    return {
+      noKk,
+      kepalaKeluarga: members[0]?.nama || bio.nama,
+      alamat: bio.alamat,
+      rtRw: bio.rtRw,
+      members,
+      rawText: text,
+      engine: 'tesseract',
+    };
+  } finally {
+    await worker.terminate();
+  }
+}
+
+/**
+ * High-Accuracy Kartu Keluarga (KK) scanner using Google AI Studio (Gemini API).
+ * Extracts No. KK, Kepala Keluarga, Alamat, RT/RW, Desa/Kelurahan, Kecamatan, and ALL family members (Nama + NIK).
+ */
+export async function scanKkWithGemini(
+  imageDataUrl: string,
+  cropRect: NormalizedRect,
+  apiKey: string,
+  onProgress?: (status: string, progress: number) => void
+): Promise<KkScanResult> {
+  onProgress?.('Menyiapkan foto Kartu Keluarga...', 20);
+
+  const img = await loadImage(imageDataUrl);
+  const sx = Math.max(0, Math.round(cropRect.x * img.naturalWidth));
+  const sy = Math.max(0, Math.round(cropRect.y * img.naturalHeight));
+  const sw = Math.max(10, Math.round(cropRect.w * img.naturalWidth));
+  const sh = Math.max(10, Math.round(cropRect.h * img.naturalHeight));
+
+  // KK has smaller table text than KTP, so use 1280px width with good quality
+  const maxW = 1280;
+  const scale = sw > maxW ? maxW / sw : 1;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(sw * scale);
+  canvas.height = Math.round(sh * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas tidak tersedia');
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.84);
+  const base64Data = jpegDataUrl.split(',')[1];
+
+  onProgress?.('Mengirim foto KK ke Google AI Studio...', 45);
+
+  const keyParam = encodeURIComponent(apiKey.trim());
+  const requestBody = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          {
+            text: 'Baca foto Kartu Keluarga (KK) Indonesia ini dengan sangat teliti. Kembalikan HANYA JSON valid dengan format persis: {"noKk":"16 digit nomor KK atau null","kepalaKeluarga":"nama kepala keluarga huruf kapital atau null","alamat":"alamat jalan/kampung atau null","rtRw":"format 000/000 atau null","kelDesa":"nama desa/kelurahan atau null","kecamatan":"nama kecamatan atau null","members":[{"nama":"NAMA LENGKAP","nik":"16 digit NIK angka saja"}]}. Sertakan semua anggota keluarga yang terlihat di tabel KK. Jangan tambahkan teks lain.',
+          },
+          {
+            inlineData: {
+              mimeType: 'image/jpeg',
+              data: base64Data,
+            },
+          },
+        ],
+      },
+    ],
+    generationConfig: {
+      temperature: 0,
+      maxOutputTokens: 1024,
+      responseMimeType: 'application/json',
+    },
+  });
+
+  let cachedModel: string | null = null;
+  try {
+    cachedModel = localStorage.getItem(GEMINI_MODEL_CACHE_KEY);
+  } catch {
+    cachedModel = null;
+  }
+
+  const candidateModels = Array.from(
+    new Set([
+      ...(cachedModel ? [cachedModel] : []),
+      'gemini-2.5-flash-lite',
+      'gemini-flash-latest',
+      'gemini-3-flash-preview',
+    ])
+  );
+
+  const tryCallModel = async (modelId: string) => {
+    const cleanId = modelId.replace(/^models\//, '');
+    return fetchWithTimeout(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        cleanId
+      )}:generateContent?key=${keyParam}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+      },
+      25000
+    );
+  };
+
+  let response: Response | null = null;
+  let usedModel = '';
+
+  for (let i = 0; i < candidateModels.length; i++) {
+    const model = candidateModels[i];
+    onProgress?.(`Membaca KK (${model})...`, 55 + i * 10);
+    const res = await tryCallModel(model);
+    response = res;
+    if (res.ok) {
+      usedModel = model;
+      break;
+    }
+    if (res.status === 400 || res.status === 403) break;
+    if (res.status !== 404 && res.status !== 429 && res.status !== 503) break;
+  }
+
+  if (
+    response &&
+    !response.ok &&
+    (response.status === 404 || response.status === 429 || response.status === 503)
+  ) {
+    onProgress?.('Mencari model Gemini aktif lainnya...', 80);
+    const liveModels = await listUsableGeminiModels(apiKey);
+    const unseen = liveModels.filter((m) => !candidateModels.includes(m));
+    for (const m of unseen.slice(0, 3)) {
+      const res = await tryCallModel(m);
+      response = res;
+      if (res.ok) {
+        usedModel = m;
+        break;
+      }
+      if (res.status === 400 || res.status === 403) break;
+    }
+  }
+
+  if (!response || !response.ok) {
+    const status = response?.status ?? 0;
+    const errText = response ? await response.text().catch(() => '') : '';
+    if (status === 400 || status === 403) {
+      throw new Error(
+        'API Key AI Studio tidak valid atau ditolak. Periksa API Key Anda di tombol Mode AI Vision.'
+      );
+    }
+    if (status === 429) {
+      throw new Error(
+        'Batas kecepatan gratis Google AI Studio sementara tercapai (429). Tunggu 15–30 detik lalu coba lagi.'
+      );
+    }
+    throw new Error(
+      `Gagal menghubungi Gemini API (${status}): ${errText.slice(0, 160)}`
+    );
+  }
+
+  if (usedModel) {
+    try {
+      localStorage.setItem(GEMINI_MODEL_CACHE_KEY, usedModel);
+    } catch {
+      // ignore
+    }
+  }
+
+  onProgress?.('Memproses daftar anggota KK...', 92);
+  const json = await response.json();
+  const textOut: string =
+    json?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+
+  const cleanedJson = textOut
+    .replace(/```json/gi, '')
+    .replace(/```/g, '')
+    .trim();
+  const jsonMatch = cleanedJson.match(/\{[\s\S]*\}/);
+  const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleanedJson);
+
+  const noKkRaw =
+    parsed.noKk && String(parsed.noKk).toLowerCase() !== 'null'
+      ? sanitizeNik(String(parsed.noKk))
+      : null;
+
+  const addrParts: string[] = [];
+  for (const field of [parsed.alamat, parsed.kelDesa, parsed.kecamatan]) {
+    const s =
+      field && String(field).toLowerCase() !== 'null'
+        ? String(field).trim()
+        : '';
+    if (s && !addrParts.some((p) => p.toLowerCase() === s.toLowerCase())) {
+      addrParts.push(s);
+    }
+  }
+
+  const rtRwVal =
+    parsed.rtRw && String(parsed.rtRw).toLowerCase() !== 'null'
+      ? String(parsed.rtRw).trim()
+      : null;
+
+  const members: KkMember[] = Array.isArray(parsed.members)
+    ? parsed.members
+        .map((m: { nama?: unknown; nik?: unknown }) => {
+          const cleanNik = sanitizeNik(String(m?.nik || ''));
+          const nama = String(m?.nama || '').trim();
+          return {
+            nama: nama || 'Anggota Keluarga',
+            nik: cleanNik,
+            nikValid: parseAndValidateNik(cleanNik).isValid,
+          };
+        })
+        .filter((m: KkMember) => m.nik.length > 0)
+    : [];
+
+  onProgress?.('Selesai', 100);
+  return {
+    noKk: noKkRaw && noKkRaw.length > 0 ? noKkRaw : null,
+    kepalaKeluarga:
+      parsed.kepalaKeluarga &&
+      String(parsed.kepalaKeluarga).toLowerCase() !== 'null'
+        ? String(parsed.kepalaKeluarga).trim()
+        : members[0]?.nama || null,
+    alamat: addrParts.length > 0 ? addrParts.join(', ') : null,
+    rtRw: rtRwVal,
+    members,
     rawText: `[Model: ${usedModel}]\n${textOut}`,
     engine: 'gemini',
   };

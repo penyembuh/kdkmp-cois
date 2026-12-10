@@ -4,7 +4,9 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  CreditCard,
   Crop,
+  FileText,
   FlipHorizontal2,
   KeyRound,
   Loader2,
@@ -13,14 +15,20 @@ import {
   Sparkles,
   Upload,
   UserCheck,
+  Users,
   X,
 } from 'lucide-react';
 import { Citizen } from '../types';
 import { checkAddressEligibility } from '../utils/address';
 import {
   checkLocalOcrHealth,
+  KkMember,
+  KkScanResult,
   KtpScanResult,
   NormalizedRect,
+  scanKkWithGemini,
+  scanKkWithLocalAi,
+  scanKkWithTesseract,
   scanKtpWithGemini,
   scanKtpWithLocalAi,
   scanKtpWithTesseract,
@@ -29,13 +37,17 @@ import {
 } from '../utils/ktpOcr';
 import { formatNik, parseAndValidateNik, sanitizeNik } from '../utils/nik';
 
+export type ScanDocType = 'ktp' | 'kk';
+
 interface KtpScannerModalProps {
   open: boolean;
+  initialDocType?: ScanDocType;
   citizens?: Citizen[];
   addressFilterEnabled?: boolean;
   allowedAddresses?: string;
   geminiApiKey?: string;
   onSaveApiKey?: (key: string) => void;
+  onSaveKkMembers?: (citizens: Citizen[]) => number;
   onClose: () => void;
   onApplyScan: (data: {
     nik: string;
@@ -78,14 +90,17 @@ const DEFAULT_NIK_RECT: NormalizedRect = { x: 0.16, y: 0.16, w: 0.58, h: 0.14 };
 
 export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   open,
+  initialDocType = 'ktp',
   citizens = [],
   addressFilterEnabled = false,
   allowedAddresses = '',
   geminiApiKey = '',
   onSaveApiKey,
+  onSaveKkMembers,
   onClose,
   onApplyScan,
 }) => {
+  const [docType, setDocType] = useState<ScanDocType>(initialDocType);
   const [inputMode, setInputMode] = useState<InputMode>('camera');
   const [focusMode, setFocusMode] = useState<FocusMode>('full-ktp');
   const [useAiVision, setUseAiVision] = useState(Boolean(geminiApiKey));
@@ -117,6 +132,11 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   const [scanError, setScanError] = useState<string | null>(null);
 
   const [result, setResult] = useState<KtpScanResult | null>(null);
+  const [kkResult, setKkResult] = useState<KkScanResult | null>(null);
+  const [kkMembers, setKkMembers] = useState<KkMember[]>([]);
+  const [selectedMemberIdx, setSelectedMemberIdx] = useState<number>(0);
+  const [kkNoKk, setKkNoKk] = useState('');
+  const [kkSavedMsg, setKkSavedMsg] = useState<string | null>(null);
   const [editedNik, setEditedNik] = useState('');
   const [editedNama, setEditedNama] = useState('');
   const [editedAlamat, setEditedAlamat] = useState('');
@@ -181,10 +201,21 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   }, [stopCamera]);
 
   useEffect(() => {
+    if (open) {
+      setDocType(initialDocType);
+      setFocusMode('full-ktp');
+    }
+  }, [open, initialDocType]);
+
+  useEffect(() => {
     if (!open) {
       stopCamera();
       setImageUrl(null);
       setResult(null);
+      setKkResult(null);
+      setKkMembers([]);
+      setKkNoKk('');
+      setKkSavedMsg(null);
       setScanError(null);
       setScanning(false);
       return;
@@ -317,15 +348,72 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
     imgUrl: string,
     rect: NormalizedRect,
     fMode: FocusMode,
-    aiMode: boolean
+    aiMode: boolean,
+    targetDoc: ScanDocType = docType
   ) => {
     setScanning(true);
     setScanError(null);
     setResult(null);
+    setKkResult(null);
+    setKkMembers([]);
+    setKkSavedMsg(null);
     setScanProgress(5);
-    setScanStatus('Memulai pemindaian...');
+    setScanStatus(
+      targetDoc === 'kk'
+        ? 'Memulai pemindaian Kartu Keluarga...'
+        : 'Memulai pemindaian KTP...'
+    );
 
     try {
+      if (targetDoc === 'kk') {
+        let res: KkScanResult;
+        if (aiMode && localApiKey.trim()) {
+          res = await scanKkWithGemini(
+            imgUrl,
+            rect,
+            localApiKey.trim(),
+            (status, progress) => {
+              setScanStatus(status);
+              setScanProgress(progress);
+            }
+          );
+        } else if (localAiOnline) {
+          res = await scanKkWithLocalAi(imgUrl, rect, (status, progress) => {
+            setScanStatus(status);
+            setScanProgress(progress);
+          });
+        } else {
+          res = await scanKkWithTesseract(imgUrl, rect, (status, progress) => {
+            setScanStatus(status);
+            setScanProgress(progress);
+          });
+        }
+
+        setKkResult(res);
+        setKkNoKk(res.noKk || '');
+        setKkMembers(res.members);
+        setEditedAlamat(
+          res.alamat && res.rtRw
+            ? `${res.alamat} (RT/RW ${res.rtRw})`
+            : res.alamat || ''
+        );
+
+        const firstValidIdx = res.members.findIndex((m) => m.nikValid);
+        const pickIdx = firstValidIdx >= 0 ? firstValidIdx : 0;
+        setSelectedMemberIdx(pickIdx);
+        if (res.members[pickIdx]) {
+          setEditedNik(sanitizeNik(res.members[pickIdx].nik));
+          setEditedNama(res.members[pickIdx].nama);
+        } else {
+          setEditedNik('');
+          setEditedNama(res.kepalaKeluarga || '');
+          setScanError(
+            'Belum ada NIK 16 digit yang terbaca dari KK. Pastikan foto KK terang & tajam, atau aktifkan Mode AI Vision (Google AI Studio).'
+          );
+        }
+        return;
+      }
+
       let res: KtpScanResult;
       if (aiMode && localApiKey.trim()) {
         res = await scanKtpWithGemini(
@@ -376,7 +464,7 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
       }
     } catch (err) {
       setScanError(
-        err instanceof Error ? err.message : 'Gagal memindai gambar KTP.'
+        err instanceof Error ? err.message : 'Gagal memindai gambar.'
       );
     } finally {
       setScanning(false);
@@ -435,11 +523,54 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   const handleRetake = () => {
     setImageUrl(null);
     setResult(null);
+    setKkResult(null);
+    setKkMembers([]);
+    setKkNoKk('');
+    setKkSavedMsg(null);
     setScanError(null);
     setEditedNik('');
     setEditedNama('');
     setEditedAlamat('');
     setShowRaw(false);
+  };
+
+  const handleSelectKkMember = (idx: number) => {
+    setSelectedMemberIdx(idx);
+    const m = kkMembers[idx];
+    if (m) {
+      setEditedNik(sanitizeNik(m.nik));
+      setEditedNama(m.nama);
+    }
+  };
+
+  const handleSaveAllKkMembers = () => {
+    if (!onSaveKkMembers) return;
+    const validMembers = kkMembers.filter(
+      (m) => parseAndValidateNik(m.nik).isValid
+    );
+    if (validMembers.length === 0) return;
+
+    const rtMatch = editedAlamat.match(/\(RT\/RW\s*([0-9/]+)\)/i);
+    const parsedRtRw = rtMatch ? rtMatch[1].trim() : kkResult?.rtRw || '';
+    const parsedAlamatOnly = rtMatch
+      ? editedAlamat.replace(rtMatch[0], '').trim()
+      : editedAlamat.trim();
+
+    const citizensToSave: Citizen[] = validMembers.map((m) => ({
+      nik: sanitizeNik(m.nik),
+      nama: m.nama.trim() || 'Warga',
+      alamat: parsedAlamatOnly,
+      rtRw: parsedRtRw,
+      noHp: '',
+      kategori: 'Warga Umum',
+      catatan: kkNoKk ? `No. KK: ${kkNoKk}` : 'Dari Scan Kartu Keluarga',
+      createdAt: new Date().toISOString(),
+    }));
+
+    const count = onSaveKkMembers(citizensToSave);
+    setKkSavedMsg(
+      `Berhasil menyimpan ${count} anggota keluarga ke Daftar Warga!`
+    );
   };
 
   const handleSaveInlineKey = () => {
@@ -499,7 +630,7 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-extrabold text-slate-900">
-                Scan KTP
+                {docType === 'kk' ? 'Scan KK (Kartu Keluarga)' : 'Scan KTP'}
               </h3>
               <p className="text-xs text-slate-500">
                 {useAiVision && localApiKey.trim()
@@ -598,6 +729,47 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
             )}
           </div>
         )}
+
+        {/* Document Type Switcher: KTP vs KK */}
+        <div className="border-b border-slate-100 bg-white px-5 py-2">
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => {
+                if (docType !== 'ktp') {
+                  setDocType('ktp');
+                  handleRetake();
+                }
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                docType === 'ktp'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Scan KTP
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (docType !== 'kk') {
+                  setDocType('kk');
+                  setFocusMode('full-ktp');
+                  handleRetake();
+                }
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 transition ${
+                docType === 'kk'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Scan KK (Kartu Keluarga)
+            </button>
+          </div>
+        </div>
 
         {/* Source Switcher (before photo taken) */}
         {!imageUrl && (
@@ -1061,6 +1233,191 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
                   {showRaw && (
                     <pre className="max-h-28 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-slate-200">
                       {result.rawText || '(Kosong)'}
+                    </pre>
+                  )}
+                </div>
+              )}
+
+              {/* KK Result Card */}
+              {!scanning && kkResult && (
+                <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-slate-800">
+                      Hasil Scan KK (
+                      {kkResult.engine === 'gemini'
+                        ? 'AI Vision Gemini'
+                        : kkResult.engine === 'rapidocr'
+                        ? 'AI OCR Lokal (RapidOCR)'
+                        : 'OCR Browser'}
+                      )
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-bold text-sky-800">
+                      <Users className="h-3 w-3" />
+                      {kkMembers.length} Anggota Terdeteksi
+                    </span>
+                  </div>
+
+                  {/* No. KK & Alamat */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-600">
+                        No. KK (16 Digit)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={formatNik(kkNoKk)}
+                        onChange={(e) => setKkNoKk(sanitizeNik(e.target.value))}
+                        placeholder="Nomor Kartu Keluarga"
+                        className="font-mono-nik w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-red-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-600">
+                        Alamat KK (Terdeteksi)
+                      </label>
+                      <input
+                        type="text"
+                        value={editedAlamat}
+                        onChange={(e) => setEditedAlamat(e.target.value)}
+                        placeholder="Alamat, Desa/Kel, Kecamatan"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 focus:border-red-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Wilayah match badge for KK */}
+                  {addressCheck.enabled && (
+                    <div
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
+                        addressCheck.isMatch
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : 'border-red-200 bg-red-50 text-red-700'
+                      }`}
+                    >
+                      {addressCheck.isMatch ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                          <span>
+                            Alamat KK Cocok Wilayah ({addressCheck.matchedKeyword})
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
+                          <span>
+                            Alamat KK Belum Cocok Wilayah (Wajib memuat:{' '}
+                            {addressCheck.allowedKeywords.join(', ')})
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Selectable list of family members from KK */}
+                  {kkMembers.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-bold text-slate-700">
+                          Pilih Anggota Keluarga untuk Dicek Kuotanya:
+                        </label>
+                        {onSaveKkMembers && (
+                          <button
+                            type="button"
+                            onClick={handleSaveAllKkMembers}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            <Users className="h-3 w-3" />
+                            Simpan Semua ke Daftar Warga
+                          </button>
+                        )}
+                      </div>
+
+                      {kkSavedMsg && (
+                        <p className="rounded-lg bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+                          {kkSavedMsg}
+                        </p>
+                      )}
+
+                      <div className="max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                        {kkMembers.map((m, idx) => {
+                          const isSelected = idx === selectedMemberIdx;
+                          return (
+                            <button
+                              key={`${m.nik}-${idx}`}
+                              type="button"
+                              onClick={() => handleSelectKkMember(idx)}
+                              className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                                isSelected
+                                  ? 'border-red-500 bg-red-50/70 ring-1 ring-red-500'
+                                  : 'border-slate-200 bg-white hover:border-slate-300'
+                              }`}
+                            >
+                              <div>
+                                <p className="text-xs font-bold text-slate-900">
+                                  {idx + 1}. {m.nama}
+                                </p>
+                                <p className="font-mono-nik text-xs text-slate-600">
+                                  {formatNik(m.nik)}
+                                </p>
+                              </div>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                  m.nikValid
+                                    ? 'bg-emerald-100 text-emerald-700'
+                                    : 'bg-red-100 text-red-700'
+                                }`}
+                              >
+                                {m.nikValid ? 'NIK Valid' : 'Cek NIK'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Editable selected member NIK & Nama */}
+                  <div className="grid grid-cols-1 gap-3 border-t border-slate-200 pt-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-600">
+                        NIK Terpilih (Bisa Dikoreksi)
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={formatNik(editedNik)}
+                        onChange={(e) => setEditedNik(sanitizeNik(e.target.value))}
+                        placeholder="16 digit NIK"
+                        className="font-mono-nik w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-red-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-slate-600">
+                        Nama Terpilih
+                      </label>
+                      <input
+                        type="text"
+                        value={editedNama}
+                        onChange={(e) => setEditedNama(e.target.value)}
+                        placeholder="Nama pembeli"
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-red-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowRaw((v) => !v)}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 hover:underline"
+                  >
+                    {showRaw
+                      ? 'Sembunyikan teks mentah OCR'
+                      : 'Lihat teks mentah hasil OCR'}
+                  </button>
+                  {showRaw && (
+                    <pre className="max-h-28 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[11px] text-slate-200">
+                      {kkResult.rawText || '(Kosong)'}
                     </pre>
                   )}
                 </div>
