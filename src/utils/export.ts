@@ -1,4 +1,4 @@
-import { AppSettings, Citizen, Transaction } from '../types';
+import { AppSettings, Citizen, FamilyCard, Transaction } from '../types';
 import { formatDateTime } from './quota';
 import { sanitizeNik } from './nik';
 
@@ -163,9 +163,45 @@ export function parseCitizensCsv(csvText: string): Citizen[] {
   return result;
 }
 
+export function exportFamilyCardsCsv(familyCards: FamilyCard[]) {
+  const headers = [
+    'No. KK',
+    'Kepala Keluarga',
+    'Alamat',
+    'RT/RW',
+    'Jumlah Anggota',
+    'Daftar Anggota (Nama - NIK)',
+    'Catatan',
+    'Tanggal Disimpan',
+  ];
+
+  const rows = familyCards.map((kk) => [
+    `'${kk.noKk}`,
+    kk.kepalaKeluarga,
+    kk.alamat,
+    kk.rtRw,
+    kk.members.length,
+    kk.members.map((m) => `${m.nama} (${m.nik})`).join(' | '),
+    kk.catatan,
+    formatDateTime(kk.updatedAt || kk.createdAt),
+  ]);
+
+  const csv =
+    '\uFEFF' +
+    [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+
+  const dateStamp = new Date().toISOString().slice(0, 10);
+  downloadFile(
+    csv,
+    `daftar-kk-koperasi-merah-putih-${dateStamp}.csv`,
+    'text/csv;charset=utf-8;'
+  );
+}
+
 export function exportBackupJson(data: {
   settings: AppSettings;
   citizens: Citizen[];
+  familyCards?: FamilyCard[];
   transactions: Transaction[];
 }) {
   const payload = {

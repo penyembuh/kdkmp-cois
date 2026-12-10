@@ -41,6 +41,22 @@ export interface Citizen {
   createdAt: string;
 }
 
+export interface FamilyCardMember {
+  nama: string;
+  nik: string;
+}
+
+export interface FamilyCard {
+  noKk: string;
+  kepalaKeluarga: string;
+  alamat: string;
+  rtRw: string;
+  members: FamilyCardMember[];
+  catatan: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TransactionItem {
   productId: string;
   label: string;
@@ -92,4 +108,10 @@ export interface QuotaStatus {
   lastPurchaseAt: string | null;
 }
 
-export type ActiveTab = 'cek-nik' | 'ringkasan' | 'riwayat' | 'warga' | 'pengaturan';
+export type ActiveTab =
+  | 'cek-nik'
+  | 'ringkasan'
+  | 'riwayat'
+  | 'warga'
+  | 'kk'
+  | 'pengaturan';

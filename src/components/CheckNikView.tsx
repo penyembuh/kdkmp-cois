@@ -16,7 +16,13 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
-import { AppSettings, Citizen, Transaction, TransactionItem } from '../types';
+import {
+  AppSettings,
+  Citizen,
+  FamilyCard,
+  Transaction,
+  TransactionItem,
+} from '../types';
 import { formatNik, parseAndValidateNik, sanitizeNik } from '../utils/nik';
 import {
   calculateQuotaStatus,
@@ -31,11 +37,15 @@ import { KtpScannerModal, ScanDocType } from './KtpScannerModal';
 interface CheckNikViewProps {
   initialNik?: string;
   onClearInitialNik?: () => void;
+  openScannerType?: ScanDocType | null;
+  onClearOpenScannerType?: () => void;
   settings: AppSettings;
   citizens: Citizen[];
+  familyCards: FamilyCard[];
   transactions: Transaction[];
   onAddTransaction: (tx: Omit<Transaction, 'id' | 'createdAt'>) => Transaction;
   onSaveCitizen: (citizen: Citizen) => void;
+  onSaveFamilyCard: (card: FamilyCard) => void;
   onImportCitizens: (citizens: Citizen[]) => number;
   onSaveGeminiKey: (key: string) => void;
   onShowReceipt: (tx: Transaction) => void;
@@ -44,11 +54,15 @@ interface CheckNikViewProps {
 export const CheckNikView: React.FC<CheckNikViewProps> = ({
   initialNik,
   onClearInitialNik,
+  openScannerType,
+  onClearOpenScannerType,
   settings,
   citizens,
+  familyCards,
   transactions,
   onAddTransaction,
   onSaveCitizen,
+  onSaveFamilyCard,
   onImportCitizens,
   onSaveGeminiKey,
   onShowReceipt,
@@ -77,6 +91,14 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
       onClearInitialNik?.();
     }
   }, [initialNik, onClearInitialNik]);
+
+  useEffect(() => {
+    if (openScannerType) {
+      setScannerDocType(openScannerType);
+      setScannerOpen(true);
+      onClearOpenScannerType?.();
+    }
+  }, [openScannerType, onClearOpenScannerType]);
 
   const activeProducts = useMemo(
     () => settings.products.filter((p) => p.enabled),
@@ -804,10 +826,12 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
         open={scannerOpen}
         initialDocType={scannerDocType}
         citizens={citizens}
+        familyCards={familyCards}
         addressFilterEnabled={settings.addressFilterEnabled}
         allowedAddresses={settings.allowedAddresses}
         geminiApiKey={settings.geminiApiKey}
         onSaveApiKey={onSaveGeminiKey}
+        onSaveFamilyCard={onSaveFamilyCard}
         onSaveKkMembers={onImportCitizens}
         onClose={() => setScannerOpen(false)}
         onApplyScan={(data) => {

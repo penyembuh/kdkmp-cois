@@ -14,6 +14,7 @@ import {
 import {
   AppSettings,
   Citizen,
+  FamilyCard,
   ProductColor,
   ProductIcon,
   ProductRule,
@@ -27,11 +28,13 @@ import { testGeminiApiKey } from '../utils/ktpOcr';
 interface SettingsViewProps {
   settings: AppSettings;
   citizens: Citizen[];
+  familyCards: FamilyCard[];
   transactions: Transaction[];
   onSaveSettings: (next: AppSettings) => void;
   onRestoreBackup: (payload: {
     settings?: AppSettings;
     citizens?: Citizen[];
+    familyCards?: FamilyCard[];
     transactions?: Transaction[];
   }) => void;
   onResetSeed: () => void;
@@ -58,6 +61,7 @@ const ICON_OPTIONS: { value: ProductIcon; label: string }[] = [
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   citizens,
+  familyCards,
   transactions,
   onSaveSettings,
   onRestoreBackup,
@@ -146,6 +150,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           settings: parsed.settings,
           citizens: Array.isArray(parsed.citizens)
             ? parsed.citizens
+            : undefined,
+          familyCards: Array.isArray(parsed.familyCards)
+            ? parsed.familyCards
             : undefined,
           transactions: Array.isArray(parsed.transactions)
             ? parsed.transactions
@@ -680,7 +687,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={() =>
-              exportBackupJson({ settings, citizens, transactions })
+              exportBackupJson({ settings, citizens, familyCards, transactions })
             }
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >

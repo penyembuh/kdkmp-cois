@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
+  FileText,
   History,
   Menu,
   ScanSearch,
@@ -8,7 +9,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { ActiveTab, AppSettings, Citizen, Transaction } from './types';
+import {
+  ActiveTab,
+  AppSettings,
+  Citizen,
+  FamilyCard,
+  Transaction,
+} from './types';
 import {
   createSeedTransactions,
   DEFAULT_SETTINGS,
@@ -20,12 +27,15 @@ import { CheckNikView } from './components/CheckNikView';
 import { DashboardView } from './components/DashboardView';
 import { TransactionsView } from './components/TransactionsView';
 import { CitizensView } from './components/CitizensView';
+import { FamilyCardsView } from './components/FamilyCardsView';
 import { SettingsView } from './components/SettingsView';
 import { ReceiptModal } from './components/ReceiptModal';
+import { ScanDocType } from './components/KtpScannerModal';
 
 const STORAGE_KEYS = {
   settings: 'kmp_settings_v1',
   citizens: 'kmp_citizens_v1',
+  familyCards: 'kmp_family_cards_v1',
   transactions: 'kmp_transactions_v1',
 };
 
@@ -49,6 +59,9 @@ export function App() {
   const [citizens, setCitizens] = useState<Citizen[]>(() =>
     loadJson(STORAGE_KEYS.citizens, SEED_CITIZENS)
   );
+  const [familyCards, setFamilyCards] = useState<FamilyCard[]>(() =>
+    loadJson(STORAGE_KEYS.familyCards, [])
+  );
   const [transactions, setTransactions] = useState<Transaction[]>(() =>
     migrateTransactions(
       loadJson(STORAGE_KEYS.transactions, createSeedTransactions())
@@ -56,6 +69,9 @@ export function App() {
   );
 
   const [prefillNik, setPrefillNik] = useState<string | undefined>(undefined);
+  const [openScannerType, setOpenScannerType] = useState<ScanDocType | null>(
+    null
+  );
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
 
   useEffect(() => {
@@ -65,6 +81,10 @@ export function App() {
   useEffect(() => {
     localStorage.setItem(STORAGE_KEYS.citizens, JSON.stringify(citizens));
   }, [citizens]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.familyCards, JSON.stringify(familyCards));
+  }, [familyCards]);
 
   useEffect(() => {
     localStorage.setItem(
@@ -117,6 +137,20 @@ export function App() {
     setCitizens((prev) => prev.filter((c) => c.nik !== nik));
   };
 
+  const handleSaveFamilyCard = (card: FamilyCard) => {
+    setFamilyCards((prev) => {
+      const exists = prev.some((f) => f.noKk === card.noKk);
+      if (exists) {
+        return prev.map((f) => (f.noKk === card.noKk ? card : f));
+      }
+      return [card, ...prev];
+    });
+  };
+
+  const handleDeleteFamilyCard = (noKk: string) => {
+    setFamilyCards((prev) => prev.filter((f) => f.noKk !== noKk));
+  };
+
   const handleGoToCheckNik = (nik?: string) => {
     if (nik) setPrefillNik(nik);
     setActiveTab('cek-nik');
@@ -126,10 +160,12 @@ export function App() {
   const handleRestoreBackup = (payload: {
     settings?: AppSettings;
     citizens?: Citizen[];
+    familyCards?: FamilyCard[];
     transactions?: Transaction[];
   }) => {
     if (payload.settings) setSettings(migrateSettings(payload.settings));
     if (payload.citizens) setCitizens(payload.citizens);
+    if (payload.familyCards) setFamilyCards(payload.familyCards);
     if (payload.transactions)
       setTransactions(migrateTransactions(payload.transactions));
   };
@@ -137,11 +173,13 @@ export function App() {
   const handleResetSeed = () => {
     setSettings(DEFAULT_SETTINGS);
     setCitizens(SEED_CITIZENS);
+    setFamilyCards([]);
     setTransactions(createSeedTransactions());
   };
 
   const handleClearAll = () => {
     setCitizens([]);
+    setFamilyCards([]);
     setTransactions([]);
   };
 
@@ -161,9 +199,15 @@ export function App() {
     },
     {
       id: 'warga',
-      label: 'Daftar Warga',
+      label: 'Daftar Warga (KTP)',
       icon: Users,
       badge: citizens.length,
+    },
+    {
+      id: 'kk',
+      label: 'Daftar KK',
+      icon: FileText,
+      badge: familyCards.length,
     },
     { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
   ];
@@ -302,11 +346,15 @@ export function App() {
             <CheckNikView
               initialNik={prefillNik}
               onClearInitialNik={() => setPrefillNik(undefined)}
+              openScannerType={openScannerType}
+              onClearOpenScannerType={() => setOpenScannerType(null)}
               settings={settings}
               citizens={citizens}
+              familyCards={familyCards}
               transactions={transactions}
               onAddTransaction={handleAddTransaction}
               onSaveCitizen={handleSaveCitizen}
+              onSaveFamilyCard={handleSaveFamilyCard}
               onImportCitizens={handleImportCitizens}
               onSaveGeminiKey={(key) =>
                 setSettings((prev) => ({ ...prev, geminiApiKey: key }))
@@ -346,10 +394,25 @@ export function App() {
             />
           )}
 
+          {activeTab === 'kk' && (
+            <FamilyCardsView
+              familyCards={familyCards}
+              settings={settings}
+              onSaveFamilyCard={handleSaveFamilyCard}
+              onDeleteFamilyCard={handleDeleteFamilyCard}
+              onCheckNik={(nik) => handleGoToCheckNik(nik)}
+              onOpenScanKk={() => {
+                setOpenScannerType('kk');
+                setActiveTab('cek-nik');
+              }}
+            />
+          )}
+
           {activeTab === 'pengaturan' && (
             <SettingsView
               settings={settings}
               citizens={citizens}
+              familyCards={familyCards}
               transactions={transactions}
               onSaveSettings={setSettings}
               onRestoreBackup={handleRestoreBackup}

@@ -18,7 +18,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Citizen } from '../types';
+import { Citizen, FamilyCard } from '../types';
 import { checkAddressEligibility } from '../utils/address';
 import {
   checkLocalOcrHealth,
@@ -43,10 +43,12 @@ interface KtpScannerModalProps {
   open: boolean;
   initialDocType?: ScanDocType;
   citizens?: Citizen[];
+  familyCards?: FamilyCard[];
   addressFilterEnabled?: boolean;
   allowedAddresses?: string;
   geminiApiKey?: string;
   onSaveApiKey?: (key: string) => void;
+  onSaveFamilyCard?: (card: FamilyCard) => void;
   onSaveKkMembers?: (citizens: Citizen[]) => number;
   onClose: () => void;
   onApplyScan: (data: {
@@ -92,10 +94,12 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   open,
   initialDocType = 'ktp',
   citizens = [],
+  familyCards = [],
   addressFilterEnabled = false,
   allowedAddresses = '',
   geminiApiKey = '',
   onSaveApiKey,
+  onSaveFamilyCard,
   onSaveKkMembers,
   onClose,
   onApplyScan,
@@ -543,6 +547,55 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
     }
   };
 
+  const buildCurrentFamilyCard = (): FamilyCard | null => {
+    const cleanKk = sanitizeNik(kkNoKk);
+    if (cleanKk.length !== 16) return null;
+
+    const rtMatch = editedAlamat.match(/\(RT\/RW\s*([0-9/]+)\)/i);
+    const parsedRtRw = rtMatch ? rtMatch[1].trim() : kkResult?.rtRw || '';
+    const parsedAlamatOnly = rtMatch
+      ? editedAlamat.replace(rtMatch[0], '').trim()
+      : editedAlamat.trim();
+
+    const existing = familyCards.find((f) => f.noKk === cleanKk);
+    const now = new Date().toISOString();
+
+    return {
+      noKk: cleanKk,
+      kepalaKeluarga:
+        kkResult?.kepalaKeluarga ||
+        kkMembers[0]?.nama ||
+        editedNama.trim() ||
+        'Kepala Keluarga',
+      alamat: parsedAlamatOnly,
+      rtRw: parsedRtRw,
+      members: kkMembers.map((m) => ({
+        nama: m.nama.trim(),
+        nik: sanitizeNik(m.nik),
+      })),
+      catatan: existing?.catatan || '',
+      createdAt: existing?.createdAt || now,
+      updatedAt: now,
+    };
+  };
+
+  const handleSaveFamilyCardOnly = (closeAfter = false) => {
+    if (!onSaveFamilyCard) return;
+    const card = buildCurrentFamilyCard();
+    if (!card) {
+      setScanError('No. KK harus tepat 16 digit angka untuk disimpan ke Daftar KK.');
+      return;
+    }
+    onSaveFamilyCard(card);
+    setScanError(null);
+    setKkSavedMsg(
+      `KK No. ${formatNik(card.noKk)} berhasil disimpan ke menu Daftar KK (terpisah dari KTP)!`
+    );
+    if (closeAfter) {
+      onClose();
+    }
+  };
+
   const handleSaveAllKkMembers = () => {
     if (!onSaveKkMembers) return;
     const validMembers = kkMembers.filter(
@@ -611,6 +664,11 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
 
   const handleApply = () => {
     if (!nikValidation.isValid) return;
+    // Also save KK automatically to Daftar KK when scanning KK and No. KK is 16 digits
+    if (docType === 'kk' && onSaveFamilyCard) {
+      const card = buildCurrentFamilyCard();
+      if (card) onSaveFamilyCard(card);
+    }
     onApplyScan({
       nik: nikValidation.raw,
       nama: editedNama.trim() || undefined,
@@ -1321,16 +1379,28 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
                         <label className="text-xs font-bold text-slate-700">
                           Pilih Anggota Keluarga untuk Dicek Kuotanya:
                         </label>
-                        {onSaveKkMembers && (
-                          <button
-                            type="button"
-                            onClick={handleSaveAllKkMembers}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
-                          >
-                            <Users className="h-3 w-3" />
-                            Simpan Semua ke Daftar Warga
-                          </button>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {onSaveFamilyCard && (
+                            <button
+                              type="button"
+                              onClick={() => handleSaveFamilyCardOnly(false)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800"
+                            >
+                              <FileText className="h-3 w-3" />
+                              Simpan ke Daftar KK
+                            </button>
+                          )}
+                          {onSaveKkMembers && (
+                            <button
+                              type="button"
+                              onClick={handleSaveAllKkMembers}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <Users className="h-3 w-3" />
+                              + Daftar Warga
+                            </button>
+                          )}
+                        </div>
                       </div>
 
                       {kkSavedMsg && (
@@ -1427,7 +1497,7 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
           <button
             type="button"
             onClick={onClose}
@@ -1435,6 +1505,17 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
           >
             Batal
           </button>
+          {docType === 'kk' && kkResult && onSaveFamilyCard && (
+            <button
+              type="button"
+              disabled={scanning || sanitizeNik(kkNoKk).length !== 16}
+              onClick={() => handleSaveFamilyCardOnly(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              <FileText className="h-4 w-4" />
+              Simpan KK Saja
+            </button>
+          )}
           <button
             type="button"
             disabled={scanning || !nikValidation.isValid}
@@ -1442,7 +1523,7 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-5 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <CheckCircle2 className="h-4 w-4" />
-            Gunakan NIK Ini
+            {docType === 'kk' ? 'Simpan KK & Cek NIK' : 'Gunakan NIK Ini'}
           </button>
         </div>
       </div>
