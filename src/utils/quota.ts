@@ -51,12 +51,16 @@ export function calculateQuotaStatus(
   nik: string,
   rule: ProductRule,
   transactions: Transaction[],
-  refDate: Date = new Date()
+  refDate: Date = new Date(),
+  relatedNiks?: string[]
 ): QuotaStatus {
   const periodStart = getPeriodStart(rule.period, refDate);
+  const nikSet = new Set(
+    relatedNiks && relatedNiks.length > 0 ? [nik, ...relatedNiks] : [nik]
+  );
 
   const nikTransactions = transactions
-    .filter((t) => t.nik === nik)
+    .filter((t) => nikSet.has(t.nik))
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   const lastProductTx = nikTransactions.find(

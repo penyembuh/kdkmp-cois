@@ -341,7 +341,7 @@ export function App() {
         )}
 
         {/* Main Content */}
-        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
+        <main className="min-w-0 flex-1 p-4 pb-24 sm:p-6 sm:pb-24 lg:p-8 lg:pb-8">
           {activeTab === 'cek-nik' && (
             <CheckNikView
               initialNik={prefillNik}
@@ -367,6 +367,7 @@ export function App() {
             <DashboardView
               settings={settings}
               citizens={citizens}
+              familyCards={familyCards}
               transactions={transactions}
               onGoToCheckNik={handleGoToCheckNik}
               onShowReceipt={setReceiptTx}
@@ -422,6 +423,45 @@ export function App() {
           )}
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-xs lg:hidden">
+        <div className="grid grid-cols-6 gap-0.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            const shortLabel =
+              item.id === 'cek-nik'
+                ? 'Kasir'
+                : item.id === 'ringkasan'
+                ? 'Grafik'
+                : item.id === 'riwayat'
+                ? 'Riwayat'
+                : item.id === 'warga'
+                ? 'Warga'
+                : item.id === 'kk'
+                ? 'KK'
+                : 'Atur';
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setActiveTab(item.id);
+                  setMobileMenuOpen(false);
+                }}
+                className={`flex flex-col items-center justify-center rounded-xl py-1.5 text-[10px] font-bold transition ${
+                  active
+                    ? 'bg-red-50 text-red-700'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="mb-0.5 h-4 w-4" />
+                <span>{shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       <ReceiptModal
         transaction={receiptTx}

@@ -60,6 +60,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   koperasiAddress: 'Unit Sembako & Distribusi Subsidi',
   requireRegisteredCitizen: false,
   strictQuotaLimit: true,
+  quotaPerFamilyCard: false,
   addressFilterEnabled: true,
   allowedAddresses: 'Salira',
   strictAddressFilter: false,
@@ -274,6 +275,10 @@ export function migrateSettings(raw: unknown): AppSettings {
       obj.strictQuotaLimit !== undefined
         ? Boolean(obj.strictQuotaLimit)
         : DEFAULT_SETTINGS.strictQuotaLimit,
+    quotaPerFamilyCard:
+      obj.quotaPerFamilyCard !== undefined
+        ? Boolean(obj.quotaPerFamilyCard)
+        : DEFAULT_SETTINGS.quotaPerFamilyCard,
     addressFilterEnabled:
       obj.addressFilterEnabled !== undefined
         ? Boolean(obj.addressFilterEnabled)

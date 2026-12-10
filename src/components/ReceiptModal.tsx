@@ -1,5 +1,5 @@
-import React from 'react';
-import { Printer, X, CheckCircle2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, CheckCircle2, Copy, MessageCircle, Printer, X } from 'lucide-react';
 import { AppSettings, Transaction } from '../types';
 import { formatDateTime, formatRupiah } from '../utils/quota';
 import { formatNik } from '../utils/nik';
@@ -10,12 +10,54 @@ interface ReceiptModalProps {
   onClose: () => void;
 }
 
+function buildReceiptText(tx: Transaction, settings: AppSettings): string {
+  const lines = [
+    `*${settings.koperasiName}*`,
+    settings.koperasiAddress ? settings.koperasiAddress : '',
+    '------------------------',
+    `No: ${tx.id}`,
+    `Tanggal: ${formatDateTime(tx.createdAt)}`,
+    `NIK: ${formatNik(tx.nik)}`,
+    `Nama: ${tx.namaPembeli}`,
+    tx.alamatPembeli ? `Alamat: ${tx.alamatPembeli}` : '',
+    '------------------------',
+    ...tx.items.map(
+      (i) =>
+        `• ${i.label} (${i.qty} ${i.unit}) = ${formatRupiah(i.total)}`
+    ),
+    '------------------------',
+    `*TOTAL: ${formatRupiah(tx.grandTotal)}*`,
+    tx.catatan ? `Catatan: ${tx.catatan}` : '',
+    `Terima kasih telah berbelanja di ${settings.koperasiName}.`,
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   transaction,
   settings,
   onClose,
 }) => {
+  const [copied, setCopied] = useState(false);
+
   if (!transaction) return null;
+
+  const receiptText = buildReceiptText(transaction, settings);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(receiptText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleWhatsApp = () => {
+    const url = `https://wa.me/?text=${encodeURIComponent(receiptText)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
@@ -43,14 +85,18 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               {settings.koperasiName}
             </h4>
             {settings.koperasiAddress && (
-              <p className="text-xs text-slate-500">{settings.koperasiAddress}</p>
+              <p className="text-xs text-slate-500">
+                {settings.koperasiAddress}
+              </p>
             )}
           </div>
 
           <div className="space-y-1.5 border-b border-dashed border-slate-300 py-4 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-500">No. Transaksi</span>
-              <span className="font-semibold text-slate-900">{transaction.id}</span>
+              <span className="font-semibold text-slate-900">
+                {transaction.id}
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">Tanggal</span>
@@ -117,17 +163,36 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
           <button
             onClick={() => window.print()}
-            className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-red-700"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-red-700"
           >
             <Printer className="h-4 w-4" />
-            Cetak Struk
+            Cetak
+          </button>
+          <button
+            onClick={handleWhatsApp}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-emerald-700"
+          >
+            <MessageCircle className="h-4 w-4" />
+            Kirim WA
+          </button>
+          <button
+            onClick={handleCopy}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+            title="Salin teks struk"
+          >
+            {copied ? (
+              <Check className="h-4 w-4 text-emerald-600" />
+            ) : (
+              <Copy className="h-4 w-4" />
+            )}
+            {copied ? 'Disalin' : 'Salin'}
           </button>
           <button
             onClick={onClose}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
           >
             Tutup
           </button>

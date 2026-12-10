@@ -966,30 +966,36 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
             <div className="space-y-3">
               {/* Crop Mode Controls */}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchFocusMode('full-ktp')}
-                    className={`rounded-lg px-2.5 py-1.5 transition ${
-                      focusMode === 'full-ktp'
-                        ? 'bg-white text-slate-900 shadow-xs'
-                        : 'text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    Seluruh KTP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSwitchFocusMode('nik-only')}
-                    className={`rounded-lg px-2.5 py-1.5 transition ${
-                      focusMode === 'nik-only'
-                        ? 'bg-red-600 text-white shadow-xs'
-                        : 'text-slate-500 hover:text-slate-900'
-                    }`}
-                  >
-                    Fokus Baris NIK Saja
-                  </button>
-                </div>
+                {docType === 'ktp' ? (
+                  <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-bold">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchFocusMode('full-ktp')}
+                      className={`rounded-lg px-2.5 py-1.5 transition ${
+                        focusMode === 'full-ktp'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-500 hover:text-slate-900'
+                      }`}
+                    >
+                      Seluruh KTP
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchFocusMode('nik-only')}
+                      className={`rounded-lg px-2.5 py-1.5 transition ${
+                        focusMode === 'nik-only'
+                          ? 'bg-red-600 text-white shadow-xs'
+                          : 'text-slate-500 hover:text-slate-900'
+                      }`}
+                    >
+                      Fokus Baris NIK Saja
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-xs font-bold text-slate-600">
+                    Pas-kan kotak merah pada seluruh lembar KK
+                  </span>
+                )}
 
                 <div className="flex items-center gap-2">
                   <button
@@ -1316,6 +1322,16 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
                   </div>
 
                   {/* No. KK & Alamat */}
+                  {sanitizeNik(kkNoKk).length === 16 &&
+                    familyCards.some((f) => f.noKk === sanitizeNik(kkNoKk)) && (
+                      <div className="flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-sky-600" />
+                        <span>
+                          KK ini sudah ada di <strong>Daftar KK</strong> —
+                          menyimpan lagi akan memperbarui datanya.
+                        </span>
+                      </div>
+                    )}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-slate-600">

@@ -23,6 +23,7 @@ export interface AppSettings {
   koperasiAddress: string;
   requireRegisteredCitizen: boolean;
   strictQuotaLimit: boolean;
+  quotaPerFamilyCard: boolean;
   addressFilterEnabled: boolean;
   allowedAddresses: string;
   strictAddressFilter: boolean;

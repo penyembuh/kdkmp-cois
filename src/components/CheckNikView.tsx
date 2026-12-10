@@ -112,6 +112,37 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
     return citizens.find((c) => c.nik === nikInfo.raw);
   }, [citizens, nikInfo]);
 
+  const matchedFamilyCard = useMemo(() => {
+    if (!nikInfo.isValid) return undefined;
+    return familyCards.find((kk) =>
+      kk.members.some((m) => m.nik === nikInfo.raw)
+    );
+  }, [familyCards, nikInfo]);
+
+  const familyMemberNiks = useMemo(() => {
+    if (!matchedFamilyCard) return undefined;
+    return matchedFamilyCard.members
+      .map((m) => m.nik)
+      .filter((n) => n.length === 16);
+  }, [matchedFamilyCard]);
+
+  // Check if another member in the same KK already made a purchase in the last 7 days
+  const otherFamilyBuyer = useMemo(() => {
+    if (!matchedFamilyCard || !nikInfo.isValid) return null;
+    const otherNiks = new Set(
+      matchedFamilyCard.members
+        .map((m) => m.nik)
+        .filter((n) => n && n !== nikInfo.raw)
+    );
+    if (otherNiks.size === 0) return null;
+    const weekAgo = Date.now() - 86400000 * 7;
+    return (
+      transactions.find(
+        (t) => otherNiks.has(t.nik) && new Date(t.createdAt).getTime() >= weekAgo
+      ) || null
+    );
+  }, [matchedFamilyCard, nikInfo, transactions]);
+
   useEffect(() => {
     setFormError(null);
     setQuantities({});
@@ -141,11 +172,24 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
   const quotaMap = useMemo(() => {
     const map: Record<string, ReturnType<typeof calculateQuotaStatus>> = {};
     if (!nikInfo.isValid) return map;
+    const related = settings.quotaPerFamilyCard ? familyMemberNiks : undefined;
     for (const p of activeProducts) {
-      map[p.id] = calculateQuotaStatus(nikInfo.raw, p, transactions);
+      map[p.id] = calculateQuotaStatus(
+        nikInfo.raw,
+        p,
+        transactions,
+        new Date(),
+        related
+      );
     }
     return map;
-  }, [nikInfo, activeProducts, transactions]);
+  }, [
+    nikInfo,
+    activeProducts,
+    transactions,
+    settings.quotaPerFamilyCard,
+    familyMemberNiks,
+  ]);
 
   const nikHistory = useMemo(() => {
     if (!nikInfo.isValid) return [];
@@ -481,6 +525,32 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
                       </span>
                     )}
                   </div>
+                  {matchedFamilyCard && (
+                    <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg bg-slate-900/5 px-2.5 py-1 text-xs font-semibold text-slate-800">
+                      <FileText className="h-3.5 w-3.5 text-slate-600" />
+                      <span>
+                        KK:{' '}
+                        <span className="font-mono-nik">
+                          {formatNik(matchedFamilyCard.noKk)}
+                        </span>{' '}
+                        ({matchedFamilyCard.kepalaKeluarga},{' '}
+                        {matchedFamilyCard.members.length} anggota)
+                      </span>
+                      {settings.quotaPerFamilyCard && (
+                        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-800">
+                          Kuota Gabungan 1 KK
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {otherFamilyBuyer && (
+                    <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                      Info KK: Anggota lain di KK yang sama (
+                      <strong>{otherFamilyBuyer.namaPembeli}</strong>) sudah
+                      bertransaksi pada{' '}
+                      {formatDateTime(otherFamilyBuyer.createdAt)}.
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -706,6 +776,23 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
                         >
                           <Plus className="h-4 w-4" />
                         </button>
+                        {quota.remainingQuota > 0 &&
+                          qty < quota.remainingQuota && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setFormError(null);
+                                setQuantities((prev) => ({
+                                  ...prev,
+                                  [product.id]: quota.remainingQuota,
+                                }));
+                              }}
+                              className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100"
+                              title="Isi sesuai sisa kuota"
+                            >
+                              Maks
+                            </button>
+                          )}
                       </div>
                       <div className="text-right">
                         <p className="text-xs text-slate-500">Subtotal</p>

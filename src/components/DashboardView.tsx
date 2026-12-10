@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
-import { ArrowRight, Receipt, TrendingUp, Users } from 'lucide-react';
-import { AppSettings, Citizen, Transaction } from '../types';
+import { ArrowRight, BarChart3, FileText, Receipt, TrendingUp, Users } from 'lucide-react';
+import { AppSettings, Citizen, FamilyCard, Transaction } from '../types';
 import {
   formatDateTime,
   formatRupiah,
@@ -13,6 +13,7 @@ import { PRODUCT_COLOR_STYLES, ProductIconGlyph } from '../utils/productUi';
 interface DashboardViewProps {
   settings: AppSettings;
   citizens: Citizen[];
+  familyCards: FamilyCard[];
   transactions: Transaction[];
   onGoToCheckNik: (nik?: string) => void;
   onShowReceipt: (tx: Transaction) => void;
@@ -21,6 +22,7 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   settings,
   citizens,
+  familyCards,
   transactions,
   onGoToCheckNik,
   onShowReceipt,
@@ -56,12 +58,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const monthRevenue = monthTxs.reduce((s, t) => s + t.grandTotal, 0);
     const uniqueBuyersToday = new Set(todayTxs.map((t) => t.nik)).size;
 
+    // 7-day daily sales trend
+    const dailyTrend = Array.from({ length: 7 }, (_, idx) => {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - (6 - idx));
+      const nextDay = new Date(d);
+      nextDay.setDate(d.getDate() + 1);
+
+      const dayTxs = transactions.filter((t) => {
+        const ts = new Date(t.createdAt);
+        return ts >= d && ts < nextDay;
+      });
+      const revenue = dayTxs.reduce((s, t) => s + t.grandTotal, 0);
+      const label = new Intl.DateTimeFormat('id-ID', {
+        weekday: 'short',
+      }).format(d);
+      const dateStr = `${d.getDate()}/${d.getMonth() + 1}`;
+
+      return {
+        key: d.toISOString().slice(0, 10),
+        label,
+        dateStr,
+        count: dayTxs.length,
+        revenue,
+      };
+    });
+    const maxTrendRevenue = Math.max(1, ...dailyTrend.map((x) => x.revenue));
+
     return {
       todayCount: todayTxs.length,
       uniqueBuyersToday,
       todayRevenue,
       monthRevenue,
       productTotals,
+      dailyTrend,
+      maxTrendRevenue,
       recentTxs: [...transactions]
         .sort(
           (a, b) =>
@@ -93,7 +125,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Top Overview KPIs */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">
@@ -117,7 +149,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">
-              Warga Terdaftar
+              Warga Terdaftar (KTP)
             </span>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
               <Users className="h-5 w-5" />
@@ -131,6 +163,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             Transaksi hari ini:{' '}
             <strong className="text-slate-700">
               {stats.todayCount} ({stats.uniqueBuyersToday} NIK)
+            </strong>
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-500">
+              Kartu Keluarga (KK)
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
+              <FileText className="h-5 w-5" />
+            </div>
+          </div>
+          <p className="mt-3 text-2xl font-extrabold text-slate-900">
+            {familyCards.length}{' '}
+            <span className="text-sm font-semibold text-slate-500">KK</span>
+          </p>
+          <p className="mt-1 text-xs text-slate-500">
+            Mode kuota:{' '}
+            <strong className="text-slate-700">
+              {settings.quotaPerFamilyCard ? 'Gabungan per KK' : 'Per NIK'}
             </strong>
           </p>
         </div>
@@ -171,6 +224,52 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           );
         })}
+      </div>
+
+      {/* 7-Day Trend Bar Chart */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <BarChart3 className="h-5 w-5 text-red-600" />
+            <h3 className="text-base font-extrabold text-slate-900">
+              Tren Penjualan 7 Hari Terakhir
+            </h3>
+          </div>
+          <span className="text-xs text-slate-500">Omzet &amp; transaksi/hari</span>
+        </div>
+
+        <div className="grid grid-cols-7 items-end gap-2 pt-4">
+          {stats.dailyTrend.map((day) => {
+            const pct =
+              day.revenue > 0
+                ? Math.max(12, Math.round((day.revenue / stats.maxTrendRevenue) * 100))
+                : 4;
+            return (
+              <div key={day.key} className="flex flex-col items-center gap-1.5">
+                <span className="text-[10px] font-bold text-slate-600">
+                  {day.count > 0 ? `${day.count} trx` : '—'}
+                </span>
+                <div className="flex h-28 w-full items-end justify-center rounded-lg bg-slate-50 p-1">
+                  <div
+                    className={`w-full max-w-[34px] rounded-md transition-all ${
+                      day.revenue > 0 ? 'bg-red-600' : 'bg-slate-200'
+                    }`}
+                    style={{ height: `${pct}%` }}
+                    title={`${day.label} (${day.dateStr}): ${formatRupiah(
+                      day.revenue
+                    )} (${day.count} transaksi)`}
+                  />
+                </div>
+                <div className="text-center leading-tight">
+                  <p className="text-[11px] font-bold text-slate-700">
+                    {day.label}
+                  </p>
+                  <p className="text-[10px] text-slate-400">{day.dateStr}</p>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Recent Transactions */}

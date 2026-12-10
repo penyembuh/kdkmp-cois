@@ -516,6 +516,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </label>
 
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-sky-100 bg-sky-50/60 p-3.5">
+              <input
+                type="checkbox"
+                checked={draft.quotaPerFamilyCard}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    quotaPerFamilyCard: e.target.checked,
+                  })
+                }
+                className="mt-0.5 h-4 w-4 rounded text-sky-600"
+              />
+              <div>
+                <p className="text-sm font-bold text-sky-950">
+                  Hitung kuota gabungan per Kartu Keluarga (1 KK = 1 Kuota)
+                </p>
+                <p className="text-xs text-sky-800">
+                  Mencegah 1 rumah membeli berkali-kali pakai KTP anggota
+                  keluarga berbeda. Berlaku otomatis untuk NIK yang sudah
+                  tersimpan di menu <strong>Daftar KK</strong>.
+                </p>
+              </div>
+            </label>
+
             <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
