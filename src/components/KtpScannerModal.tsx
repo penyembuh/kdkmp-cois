@@ -1,21 +1,27 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import QRCode from 'qrcode';
 import {
   AlertCircle,
   AlertTriangle,
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
   CreditCard,
   Crop,
   FileText,
   FlipHorizontal2,
   KeyRound,
   Loader2,
+  MessageCircle,
   RefreshCw,
   ScanLine,
+  Smartphone,
   Sparkles,
   Upload,
   UserCheck,
   Users,
+  Wifi,
   X,
 } from 'lucide-react';
 import { Citizen, FamilyCard } from '../types';
@@ -84,8 +90,21 @@ function namesLookSimilar(a: string, b: string): boolean {
   return overlap >= Math.min(2, wordsA.length, wordsB.length);
 }
 
-type InputMode = 'camera' | 'upload';
+type InputMode = 'camera' | 'phone' | 'upload';
 type FocusMode = 'nik-only' | 'full-ktp';
+
+function getOrCreateRemoteSession(): string {
+  try {
+    const existing = sessionStorage.getItem('kmp_remote_session_v1');
+    if (existing && existing.length >= 6) return existing;
+    const rand = Math.floor(1000 + Math.random() * 9000);
+    const code = `KMP-${rand}`;
+    sessionStorage.setItem('kmp_remote_session_v1', code);
+    return code;
+  } catch {
+    return `KMP-${Math.floor(1000 + Math.random() * 9000)}`;
+  }
+}
 
 const DEFAULT_FULL_RECT: NormalizedRect = { x: 0.04, y: 0.06, w: 0.92, h: 0.88 };
 const DEFAULT_NIK_RECT: NormalizedRect = { x: 0.16, y: 0.16, w: 0.58, h: 0.14 };
@@ -107,6 +126,10 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
   const [docType, setDocType] = useState<ScanDocType>(initialDocType);
   const [inputMode, setInputMode] = useState<InputMode>('camera');
   const [focusMode, setFocusMode] = useState<FocusMode>('full-ktp');
+  const [remoteSession] = useState<string>(() => getOrCreateRemoteSession());
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const lastRemotePhotoIdRef = useRef<string>('');
   const [useAiVision, setUseAiVision] = useState(Boolean(geminiApiKey));
   const [localAiOnline, setLocalAiOnline] = useState(false);
   const [localApiKey, setLocalApiKey] = useState(geminiApiKey);
@@ -237,6 +260,66 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
       stopCamera();
     };
   }, [open, inputMode, imageUrl, startCamera, stopCamera]);
+
+  const remotePhoneUrl = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    return `${window.location.origin}/?remote=${encodeURIComponent(remoteSession)}`;
+  }, [remoteSession]);
+
+  // Generate QR code when switching to phone mode
+  useEffect(() => {
+    if (!open || inputMode !== 'phone' || !remotePhoneUrl) return;
+    QRCode.toDataURL(remotePhoneUrl, {
+      width: 220,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(null));
+  }, [open, inputMode, remotePhoneUrl]);
+
+  // Poll /api/remote-scan every 1.5s while in 'phone' mode waiting for photo from phone
+  useEffect(() => {
+    if (!open || inputMode !== 'phone' || imageUrl) return;
+    let cancelled = false;
+
+    const poll = async () => {
+      try {
+        const res = await fetch(
+          `/api/remote-scan?session=${encodeURIComponent(
+            remoteSession
+          )}&afterId=${encodeURIComponent(lastRemotePhotoIdRef.current)}`
+        );
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (data?.hasPhoto && data.imageDataUrl && !cancelled) {
+          lastRemotePhotoIdRef.current = String(data.id || Date.now());
+          const incomingDoc: ScanDocType = data.docType === 'kk' ? 'kk' : 'ktp';
+          setDocType(incomingDoc);
+          const initialRect = DEFAULT_FULL_RECT;
+          setFocusMode('full-ktp');
+          setImageUrl(data.imageDataUrl);
+          setCropRect(initialRect);
+          await runScan(
+            data.imageDataUrl,
+            initialRect,
+            'full-ktp',
+            useAiVision,
+            incomingDoc
+          );
+        }
+      } catch {
+        // ignore transient network errors while polling
+      }
+    };
+
+    const timer = setInterval(poll, 1500);
+    poll();
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [open, inputMode, imageUrl, remoteSession, useAiVision]);
 
   // Drag / resize handlers for interactive crop box
   useEffect(() => {
@@ -832,7 +915,7 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
         {/* Source Switcher (before photo taken) */}
         {!imageUrl && (
           <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-2.5">
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-200/70 p-1 text-xs font-bold">
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-200/70 p-1 text-xs font-bold">
               <button
                 type="button"
                 onClick={() => setInputMode('camera')}
@@ -843,7 +926,19 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
                 }`}
               >
                 <Camera className="h-4 w-4" />
-                Kamera Langsung
+                <span>Webcam</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setInputMode('phone')}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition ${
+                  inputMode === 'phone'
+                    ? 'bg-white text-red-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Smartphone className="h-4 w-4" />
+                <span>Kamera HP</span>
               </button>
               <button
                 type="button"
@@ -855,7 +950,7 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
                 }`}
               >
                 <Upload className="h-4 w-4" />
-                Unggah / Foto KTP
+                <span>Unggah Foto</span>
               </button>
             </div>
           </div>
@@ -931,6 +1026,88 @@ export const KtpScannerModal: React.FC<KtpScannerModalProps> = ({
                   </button>
                 </>
               )}
+            </div>
+          )}
+
+          {/* Phone Companion Mode (QR Code + Link) */}
+          {!imageUrl && inputMode === 'phone' && (
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-5 text-center">
+              <div className="inline-flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                <Wifi className="h-3.5 w-3.5 animate-pulse" />
+                Menunggu foto dari HP (Sesi: {remoteSession})...
+              </div>
+
+              <div className="mx-auto flex w-fit flex-col items-center rounded-2xl border border-slate-200 bg-white p-3 shadow-xs">
+                {qrDataUrl ? (
+                  <img
+                    src={qrDataUrl}
+                    alt="QR Code Kamera HP"
+                    className="h-44 w-44"
+                  />
+                ) : (
+                  <div className="flex h-44 w-44 items-center justify-center text-xs text-slate-400">
+                    Menyiapkan QR...
+                  </div>
+                )}
+                <p className="mt-2 text-xs font-bold text-slate-700">
+                  Scan QR ini pakai kamera HP Anda
+                </p>
+              </div>
+
+              <div className="space-y-2 text-left">
+                <p className="text-center text-xs text-slate-500">
+                  Atau buka link ini di browser HP (bisa kirim ke WA Anda):
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={remotePhoneUrl}
+                    className="min-w-[200px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-700"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(remotePhoneUrl);
+                        setLinkCopied(true);
+                        setTimeout(() => setLinkCopied(false), 2000);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  >
+                    {linkCopied ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    {linkCopied ? 'Disalin' : 'Salin Link'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const msg = `Link Kamera HP Koperasi Merah Putih (Sesi ${remoteSession}):\n${remotePhoneUrl}`;
+                      window.open(
+                        `https://wa.me/?text=${encodeURIComponent(msg)}`,
+                        '_blank',
+                        'noopener,noreferrer'
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    Kirim WA
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-slate-500">
+                Begitu Anda memfoto KTP atau KK dari HP, foto langsung masuk ke
+                layar ini dan dipindai otomatis! *(Berfungsi aktif di versi
+                online Netlify).*
+              </p>
             </div>
           )}
 

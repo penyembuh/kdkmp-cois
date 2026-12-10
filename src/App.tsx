@@ -31,6 +31,7 @@ import { FamilyCardsView } from './components/FamilyCardsView';
 import { SettingsView } from './components/SettingsView';
 import { ReceiptModal } from './components/ReceiptModal';
 import { ScanDocType } from './components/KtpScannerModal';
+import { RemoteCameraPage } from './components/RemoteCameraPage';
 
 const STORAGE_KEYS = {
   settings: 'kmp_settings_v1',
@@ -50,6 +51,21 @@ function loadJson<T>(key: string, fallback: T): T {
 }
 
 export function App() {
+  const remoteSessionCode = (() => {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('remote')?.trim();
+    return code && code.length >= 4 ? code : null;
+  })();
+
+  if (remoteSessionCode) {
+    return <RemoteCameraPage sessionCode={remoteSessionCode} />;
+  }
+
+  return <MainApp />;
+}
+
+function MainApp() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('cek-nik');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
