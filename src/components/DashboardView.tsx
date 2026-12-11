@@ -310,8 +310,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         {tx.namaPembeli}
                       </p>
                       <p className="font-mono-nik text-xs text-slate-500">
-                        {formatNik(tx.nik)}
+                        NIK: {formatNik(tx.nik)}
                       </p>
+                      {tx.noKk && (
+                        <p className="font-mono-nik text-[11px] text-slate-400">
+                          KK: {formatNik(tx.noKk)}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 pr-4">
                       <div className="flex flex-wrap gap-1.5">

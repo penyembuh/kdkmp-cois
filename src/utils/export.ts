@@ -27,6 +27,7 @@ export function exportTransactionsCsv(transactions: Transaction[]) {
     'ID Transaksi',
     'Tanggal & Waktu',
     'NIK',
+    'No. KK',
     'Nama Pembeli',
     'Alamat',
     'Rincian Produk',
@@ -38,6 +39,7 @@ export function exportTransactionsCsv(transactions: Transaction[]) {
     t.id,
     formatDateTime(t.createdAt),
     `'${t.nik}`,
+    t.noKk ? `'${t.noKk}` : '',
     t.namaPembeli,
     t.alamatPembeli,
     t.items

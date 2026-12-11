@@ -8,6 +8,8 @@ import {
   MapPin,
   Minus,
   Plus,
+  Printer,
+  Save,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -68,6 +70,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
   onShowReceipt,
 }) => {
   const [nikInput, setNikInput] = useState('');
+  const [noKkPembeli, setNoKkPembeli] = useState('');
   const [namaPembeli, setNamaPembeli] = useState('');
   const [alamatPembeli, setAlamatPembeli] = useState('');
   const [catatan, setCatatan] = useState('');
@@ -75,6 +78,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
 
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [savedSuccessMsg, setSavedSuccessMsg] = useState<string | null>(null);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerDocType, setScannerDocType] = useState<ScanDocType>('ktp');
 
@@ -119,6 +123,11 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
     );
   }, [familyCards, nikInfo]);
 
+  const matchedKkMember = useMemo(() => {
+    if (!matchedFamilyCard || !nikInfo.isValid) return undefined;
+    return matchedFamilyCard.members.find((m) => m.nik === nikInfo.raw);
+  }, [matchedFamilyCard, nikInfo]);
+
   const familyMemberNiks = useMemo(() => {
     if (!matchedFamilyCard) return undefined;
     return matchedFamilyCard.members
@@ -145,29 +154,39 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
 
   useEffect(() => {
     setFormError(null);
+    setSavedSuccessMsg(null);
     setQuantities({});
     setCatatan('');
+
+    const kkAlamat = matchedFamilyCard
+      ? matchedFamilyCard.rtRw
+        ? `${matchedFamilyCard.alamat} (RT/RW ${matchedFamilyCard.rtRw})`
+        : matchedFamilyCard.alamat
+      : '';
+    const scannedMeta =
+      scannedMetaRef.current && scannedMetaRef.current.nik === nikInfo.raw
+        ? scannedMetaRef.current
+        : null;
+
+    setNoKkPembeli(matchedFamilyCard?.noKk || '');
+
     if (matchedCitizen) {
       setNamaPembeli(matchedCitizen.nama);
       const citizenAlamat = matchedCitizen.rtRw
         ? `${matchedCitizen.alamat} (RT/RW ${matchedCitizen.rtRw})`
         : matchedCitizen.alamat;
-      const scannedAlamat =
-        scannedMetaRef.current && scannedMetaRef.current.nik === nikInfo.raw
-          ? scannedMetaRef.current.alamat || ''
-          : '';
-      setAlamatPembeli(citizenAlamat || scannedAlamat);
-    } else if (
-      scannedMetaRef.current &&
-      scannedMetaRef.current.nik === nikInfo.raw
-    ) {
-      setNamaPembeli(scannedMetaRef.current.nama || '');
-      setAlamatPembeli(scannedMetaRef.current.alamat || '');
+      setAlamatPembeli(citizenAlamat || kkAlamat || scannedMeta?.alamat || '');
+    } else if (matchedKkMember || matchedFamilyCard) {
+      setNamaPembeli(matchedKkMember?.nama || scannedMeta?.nama || '');
+      setAlamatPembeli(kkAlamat || scannedMeta?.alamat || '');
+    } else if (scannedMeta) {
+      setNamaPembeli(scannedMeta.nama || '');
+      setAlamatPembeli(scannedMeta.alamat || '');
     } else {
       setNamaPembeli('');
       setAlamatPembeli('');
     }
-  }, [nikInfo.raw, matchedCitizen]);
+  }, [nikInfo.raw, matchedCitizen, matchedFamilyCard, matchedKkMember]);
 
   const quotaMap = useMemo(() => {
     const map: Record<string, ReturnType<typeof calculateQuotaStatus>> = {};
@@ -202,7 +221,10 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
   }, [nikInfo, transactions]);
 
   const isBlockedByRegistration =
-    nikInfo.isValid && settings.requireRegisteredCitizen && !matchedCitizen;
+    nikInfo.isValid &&
+    settings.requireRegisteredCitizen &&
+    !matchedCitizen &&
+    !matchedFamilyCard;
 
   const addressCheck = useMemo(
     () =>
@@ -275,9 +297,9 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const processTransaction = (openReceiptAfter: boolean) => {
     setFormError(null);
+    setSavedSuccessMsg(null);
 
     if (!nikInfo.isValid) {
       setFormError('NIK belum valid. Pastikan terdiri dari 16 digit yang benar.');
@@ -286,7 +308,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
 
     if (isBlockedByRegistration) {
       setFormError(
-        'Mode Wajib Terdaftar aktif. NIK ini belum ada di Daftar Warga/Anggota.'
+        'Mode Wajib Terdaftar aktif. NIK ini belum ada di Daftar Warga/KK.'
       );
       return;
     }
@@ -312,6 +334,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
 
     const finalNama = namaPembeli.trim() || 'Warga (Tanpa Nama)';
     const finalAlamat = alamatPembeli.trim();
+    const cleanNoKk = sanitizeNik(noKkPembeli);
 
     const rtMatch = finalAlamat.match(/\(RT\/RW\s*([0-9/]+)\)/i);
     const parsedRtRw = rtMatch ? rtMatch[1].trim() : '';
@@ -327,7 +350,9 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
         rtRw: parsedRtRw,
         noHp: '',
         kategori: 'Warga Umum',
-        catatan: 'Terdaftar otomatis saat transaksi',
+        catatan: cleanNoKk
+          ? `No. KK: ${cleanNoKk}`
+          : 'Terdaftar otomatis saat transaksi',
         createdAt: new Date().toISOString(),
       });
     } else if (matchedCitizen && !matchedCitizen.alamat && parsedAlamatOnly) {
@@ -340,6 +365,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
 
     const createdTx = onAddTransaction({
       nik: nikInfo.raw,
+      noKk: cleanNoKk.length === 16 ? cleanNoKk : undefined,
       namaPembeli: finalNama,
       alamatPembeli: finalAlamat,
       items: selectedItems,
@@ -349,7 +375,20 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
 
     setQuantities({});
     setCatatan('');
-    onShowReceipt(createdTx);
+    if (openReceiptAfter) {
+      onShowReceipt(createdTx);
+    } else {
+      setSavedSuccessMsg(
+        `Transaksi ${createdTx.id} atas nama ${createdTx.namaPembeli} (${formatRupiah(
+          createdTx.grandTotal
+        )}) berhasil disimpan!`
+      );
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    processTransaction(true);
   };
 
   const productSummaryNames = activeProducts.map((p) => p.shortName).join(', ');
@@ -496,6 +535,8 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
                     <h3 className="text-base font-extrabold text-slate-900">
                       {matchedCitizen
                         ? matchedCitizen.nama
+                        : matchedKkMember
+                        ? matchedKkMember.nama
                         : 'NIK Valid — Belum Terdaftar di Daftar Warga'}
                     </h3>
                     {matchedCitizen && (
@@ -503,10 +544,23 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
                         {matchedCitizen.kategori}
                       </span>
                     )}
+                    {!matchedCitizen && matchedKkMember && (
+                      <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-800">
+                        Anggota KK
+                      </span>
+                    )}
                   </div>
-                  <p className="font-mono-nik mt-0.5 text-sm font-semibold text-slate-700">
-                    {nikInfo.formatted}
-                  </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-0.5">
+                    <p className="font-mono-nik text-sm font-semibold text-slate-700">
+                      NIK: {nikInfo.formatted}
+                    </p>
+                    {(noKkPembeli || matchedFamilyCard?.noKk) && (
+                      <p className="font-mono-nik text-sm font-semibold text-slate-700">
+                        No. KK:{' '}
+                        {formatNik(noKkPembeli || matchedFamilyCard?.noKk || '')}
+                      </p>
+                    )}
+                  </div>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
                     <span className="inline-flex items-center gap-1">
                       <MapPin className="h-3.5 w-3.5 text-slate-400" />
@@ -657,7 +711,7 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
               </h3>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
                 <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                   Nama Pembeli
@@ -666,9 +720,22 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
                   type="text"
                   value={namaPembeli}
                   onChange={(e) => setNamaPembeli(e.target.value)}
-                  placeholder="Masukkan nama sesuai KTP"
+                  placeholder="Masukkan nama sesuai KTP/KK"
                   required
                   className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-medium text-slate-900 focus:border-red-500 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                  No. KK (Opsional / Otomatis dari KK)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={formatNik(noKkPembeli)}
+                  onChange={(e) => setNoKkPembeli(sanitizeNik(e.target.value))}
+                  placeholder="16 digit No. KK"
+                  className="font-mono-nik w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-red-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -832,6 +899,22 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
               </div>
             )}
 
+            {savedSuccessMsg && (
+              <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">
+                <span className="inline-flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                  {savedSuccessMsg}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSavedSuccessMsg(null)}
+                  className="text-emerald-600 hover:text-emerald-900"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
             <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-5">
               <div>
                 <p className="text-xs font-medium text-slate-500">
@@ -841,19 +924,35 @@ export const CheckNikView: React.FC<CheckNikViewProps> = ({
                   {formatRupiah(grandTotal)}
                 </p>
               </div>
-              <button
-                type="submit"
-                disabled={
-                  isBlockedByRegistration ||
-                  isBlockedByAddress ||
-                  isBlockedByQuota ||
-                  selectedItems.length === 0
-                }
-                className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-              >
-                <CheckCircle2 className="h-5 w-5" />
-                Catat Penjualan &amp; Cetak Struk
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => processTransaction(false)}
+                  disabled={
+                    isBlockedByRegistration ||
+                    isBlockedByAddress ||
+                    isBlockedByQuota ||
+                    selectedItems.length === 0
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                >
+                  <Save className="h-4.5 w-4.5" />
+                  Simpan Saja
+                </button>
+                <button
+                  type="submit"
+                  disabled={
+                    isBlockedByRegistration ||
+                    isBlockedByAddress ||
+                    isBlockedByQuota ||
+                    selectedItems.length === 0
+                  }
+                  className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                >
+                  <Printer className="h-4.5 w-4.5" />
+                  Simpan &amp; Cetak Struk
+                </button>
+              </div>
             </div>
           </form>
 

@@ -18,6 +18,7 @@ function buildReceiptText(tx: Transaction, settings: AppSettings): string {
     `No: ${tx.id}`,
     `Tanggal: ${formatDateTime(tx.createdAt)}`,
     `NIK: ${formatNik(tx.nik)}`,
+    tx.noKk ? `No. KK: ${formatNik(tx.noKk)}` : '',
     `Nama: ${tx.namaPembeli}`,
     tx.alamatPembeli ? `Alamat: ${tx.alamatPembeli}` : '',
     '------------------------',
@@ -110,6 +111,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 {formatNik(transaction.nik)}
               </span>
             </div>
+            {transaction.noKk && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">No. KK</span>
+                <span className="font-mono-nik font-semibold text-slate-900">
+                  {formatNik(transaction.noKk)}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-slate-500">Nama Pembeli</span>
               <span className="font-semibold text-slate-900">

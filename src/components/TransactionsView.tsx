@@ -45,6 +45,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         if (!q) return true;
         return (
           t.nik.includes(q.replace(/\s+/g, '')) ||
+          (t.noKk || '').includes(q.replace(/\s+/g, '')) ||
           t.namaPembeli.toLowerCase().includes(q) ||
           (t.alamatPembeli || '').toLowerCase().includes(q) ||
           t.id.toLowerCase().includes(q)
@@ -191,8 +192,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         {tx.namaPembeli}
                       </p>
                       <p className="font-mono-nik text-xs text-slate-500">
-                        {formatNik(tx.nik)}
+                        NIK: {formatNik(tx.nik)}
                       </p>
+                      {tx.noKk && (
+                        <p className="font-mono-nik text-[11px] text-slate-500">
+                          KK: {formatNik(tx.noKk)}
+                        </p>
+                      )}
                       {tx.alamatPembeli && (
                         <p className="mt-0.5 text-xs text-slate-500">
                           {tx.alamatPembeli}

@@ -71,6 +71,7 @@ export interface TransactionItem {
 export interface Transaction {
   id: string;
   nik: string;
+  noKk?: string;
   namaPembeli: string;
   alamatPembeli: string;
   items: TransactionItem[];
