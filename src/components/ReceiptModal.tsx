@@ -44,10 +44,36 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [paperWidth, setPaperWidth] = useState<'58mm' | '80mm'>(() => {
+    try {
+      return localStorage.getItem('kmp_receipt_width_v1') === '80mm'
+        ? '80mm'
+        : '58mm';
+    } catch {
+      return '58mm';
+    }
+  });
 
   if (!transaction) return null;
 
   const receiptText = buildReceiptText(transaction, settings);
+
+  const handleSetPaperWidth = (w: '58mm' | '80mm') => {
+    setPaperWidth(w);
+    try {
+      localStorage.setItem('kmp_receipt_width_v1', w);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handlePrint = () => {
+    document.documentElement.style.setProperty(
+      '--receipt-paper-width',
+      paperWidth
+    );
+    window.print();
+  };
 
   const handleCopy = async () => {
     try {
@@ -66,19 +92,39 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+      <style>{`@media print { @page { size: ${paperWidth} auto; margin: 0; } }`}</style>
       <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 bg-emerald-50/70 px-5 py-4">
           <div className="flex items-center gap-2.5 text-emerald-700">
             <CheckCircle2 className="h-5 w-5" />
             <h3 className="font-bold">Struk Transaksi</h3>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            aria-label="Tutup"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-bold">
+              {(['58mm', '80mm'] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => handleSetPaperWidth(w)}
+                  className={`rounded-md px-2 py-0.5 transition ${
+                    paperWidth === w
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-500 hover:text-slate-900'
+                  }`}
+                  title={`Ukuran kertas struk termal ${w}`}
+                >
+                  {w}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={onClose}
+              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              aria-label="Tutup"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div id="receipt-print-area" className="p-6 text-sm text-slate-700">
@@ -204,11 +250,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
           <button
-            onClick={() => window.print()}
+            onClick={handlePrint}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-red-700"
           >
             <Printer className="h-4 w-4" />
-            Cetak
+            Cetak ({paperWidth})
           </button>
           <button
             onClick={handleWhatsApp}

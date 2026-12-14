@@ -26,6 +26,15 @@ export const DailyClosingModal: React.FC<DailyClosingModalProps> = ({
   onClose,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [paperWidth, setPaperWidth] = useState<'58mm' | '80mm'>(() => {
+    try {
+      return localStorage.getItem('kmp_receipt_width_v1') === '80mm'
+        ? '80mm'
+        : '58mm';
+    } catch {
+      return '58mm';
+    }
+  });
 
   const report = useMemo(() => {
     const todayStart = getPeriodStart('daily');
@@ -140,8 +149,17 @@ export const DailyClosingModal: React.FC<DailyClosingModalProps> = ({
     );
   };
 
+  const handlePrint = () => {
+    document.documentElement.style.setProperty(
+      '--receipt-paper-width',
+      paperWidth
+    );
+    window.print();
+  };
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs">
+      <style>{`@media print { @page { size: ${paperWidth} auto; margin: 0; } }`}</style>
       <div className="flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 bg-slate-900 px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
@@ -155,13 +173,38 @@ export const DailyClosingModal: React.FC<DailyClosingModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
-            aria-label="Tutup"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex rounded-lg border border-slate-700 bg-slate-800 p-0.5 text-[11px] font-bold">
+              {(['58mm', '80mm'] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => {
+                    setPaperWidth(w);
+                    try {
+                      localStorage.setItem('kmp_receipt_width_v1', w);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  className={`rounded-md px-2 py-0.5 transition ${
+                    paperWidth === w
+                      ? 'bg-white text-slate-900'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {w}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={onClose}
+              className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
+              aria-label="Tutup"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div
@@ -259,11 +302,11 @@ export const DailyClosingModal: React.FC<DailyClosingModalProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3.5">
           <button
-            onClick={() => window.print()}
+            onClick={handlePrint}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-red-600 px-3 py-2.5 text-xs font-bold text-white hover:bg-red-700"
           >
             <Printer className="h-4 w-4" />
-            Cetak
+            Cetak ({paperWidth})
           </button>
           <button
             onClick={handleWhatsApp}
