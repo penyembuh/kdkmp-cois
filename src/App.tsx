@@ -3,6 +3,7 @@ import {
   BarChart3,
   FileText,
   History,
+  LogOut,
   Menu,
   ScanSearch,
   Settings,
@@ -32,13 +33,29 @@ import { SettingsView } from './components/SettingsView';
 import { ReceiptModal } from './components/ReceiptModal';
 import { ScanDocType } from './components/KtpScannerModal';
 import { RemoteCameraPage } from './components/RemoteCameraPage';
+import { AuthGate } from './components/AuthGate';
+import {
+  clearActiveSession,
+  getActiveSessionUsername,
+  KdkmpAccount,
+  loadAccounts,
+} from './utils/auth';
 
-const STORAGE_KEYS = {
+const LEGACY_KEYS = {
   settings: 'kmp_settings_v1',
   citizens: 'kmp_citizens_v1',
   familyCards: 'kmp_family_cards_v1',
   transactions: 'kmp_transactions_v1',
 };
+
+function getAccountKeys(username: string) {
+  return {
+    settings: `kmp_acc_${username}_settings_v1`,
+    citizens: `kmp_acc_${username}_citizens_v1`,
+    familyCards: `kmp_acc_${username}_family_cards_v1`,
+    transactions: `kmp_acc_${username}_transactions_v1`,
+  };
+}
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -58,29 +75,87 @@ export function App() {
     return code && code.length >= 4 ? code : null;
   })();
 
+  const [activeAccount, setActiveAccount] = useState<KdkmpAccount | null>(
+    () => {
+      const savedUser = getActiveSessionUsername();
+      if (!savedUser) return null;
+      return loadAccounts().find((a) => a.username === savedUser) || null;
+    }
+  );
+
   if (remoteSessionCode) {
     return <RemoteCameraPage sessionCode={remoteSessionCode} />;
   }
 
-  return <MainApp />;
+  if (!activeAccount) {
+    return (
+      <AuthGate
+        onAuthenticated={(account, isNew) => {
+          // If first-ever account on this device and legacy data exists, migrate it seamlessly
+          if (isNew && loadAccounts().length === 1) {
+            const accKeys = getAccountKeys(account.username);
+            const hasLegacy =
+              localStorage.getItem(LEGACY_KEYS.settings) ||
+              localStorage.getItem(LEGACY_KEYS.citizens) ||
+              localStorage.getItem(LEGACY_KEYS.familyCards) ||
+              localStorage.getItem(LEGACY_KEYS.transactions);
+            if (hasLegacy) {
+              (['settings', 'citizens', 'familyCards', 'transactions'] as const).forEach(
+                (k) => {
+                  const val = localStorage.getItem(LEGACY_KEYS[k]);
+                  if (val && !localStorage.getItem(accKeys[k])) {
+                    localStorage.setItem(accKeys[k], val);
+                  }
+                }
+              );
+            }
+          }
+          setActiveAccount(account);
+        }}
+      />
+    );
+  }
+
+  return (
+    <MainApp
+      key={activeAccount.username}
+      account={activeAccount}
+      onLogout={() => {
+        clearActiveSession();
+        setActiveAccount(null);
+      }}
+    />
+  );
 }
 
-function MainApp() {
+function MainApp({
+  account,
+  onLogout,
+}: {
+  account: KdkmpAccount;
+  onLogout: () => void;
+}) {
+  const storageKeys = getAccountKeys(account.username);
   const [activeTab, setActiveTab] = useState<ActiveTab>('cek-nik');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [settings, setSettings] = useState<AppSettings>(() =>
-    migrateSettings(loadJson(STORAGE_KEYS.settings, DEFAULT_SETTINGS))
-  );
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const defaultForAccount: AppSettings = {
+      ...DEFAULT_SETTINGS,
+      koperasiName: `Koperasi Merah Putih ${account.displayName}`,
+      allowedAddresses: account.displayName,
+    };
+    return migrateSettings(loadJson(storageKeys.settings, defaultForAccount));
+  });
   const [citizens, setCitizens] = useState<Citizen[]>(() =>
-    loadJson(STORAGE_KEYS.citizens, SEED_CITIZENS)
+    loadJson(storageKeys.citizens, SEED_CITIZENS)
   );
   const [familyCards, setFamilyCards] = useState<FamilyCard[]>(() =>
-    loadJson(STORAGE_KEYS.familyCards, [])
+    loadJson(storageKeys.familyCards, [])
   );
   const [transactions, setTransactions] = useState<Transaction[]>(() =>
     migrateTransactions(
-      loadJson(STORAGE_KEYS.transactions, createSeedTransactions())
+      loadJson(storageKeys.transactions, createSeedTransactions())
     )
   );
 
@@ -91,23 +166,23 @@ function MainApp() {
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(settings));
-  }, [settings]);
+    localStorage.setItem(storageKeys.settings, JSON.stringify(settings));
+  }, [settings, storageKeys.settings]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.citizens, JSON.stringify(citizens));
-  }, [citizens]);
+    localStorage.setItem(storageKeys.citizens, JSON.stringify(citizens));
+  }, [citizens, storageKeys.citizens]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.familyCards, JSON.stringify(familyCards));
-  }, [familyCards]);
+    localStorage.setItem(storageKeys.familyCards, JSON.stringify(familyCards));
+  }, [familyCards, storageKeys.familyCards]);
 
   useEffect(() => {
     localStorage.setItem(
-      STORAGE_KEYS.transactions,
+      storageKeys.transactions,
       JSON.stringify(transactions)
     );
-  }, [transactions]);
+  }, [transactions, storageKeys.transactions]);
 
   const handleAddTransaction = (
     payload: Omit<Transaction, 'id' | 'createdAt'>
@@ -345,6 +420,25 @@ function MainApp() {
                 )}
               </div>
             </div>
+
+            {/* Active KDKMP Account + Logout */}
+            <div className="mt-3 flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
+              <div className="min-w-0">
+                <p className="truncate font-extrabold text-slate-800">
+                  @{account.username}
+                </p>
+                <p className="text-[10px] text-slate-500">Akun KDKMP Aktif</p>
+              </div>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                title="Keluar / Kunci Layar"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Keluar
+              </button>
+            </div>
           </div>
         </aside>
 
@@ -427,6 +521,7 @@ function MainApp() {
 
           {activeTab === 'pengaturan' && (
             <SettingsView
+              accountUsername={account.username}
               settings={settings}
               citizens={citizens}
               familyCards={familyCards}
@@ -435,6 +530,7 @@ function MainApp() {
               onRestoreBackup={handleRestoreBackup}
               onResetSeed={handleResetSeed}
               onClearAll={handleClearAll}
+              onLogout={onLogout}
             />
           )}
         </main>

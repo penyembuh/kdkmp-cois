@@ -3,7 +3,9 @@ import {
   CheckCircle2,
   Database,
   Download,
+  KeyRound,
   Loader2,
+  LogOut,
   Plus,
   RotateCcw,
   Save,
@@ -24,8 +26,10 @@ import {
 import { exportBackupJson } from '../utils/export';
 import { PRODUCT_COLOR_STYLES, ProductIconGlyph } from '../utils/productUi';
 import { testGeminiApiKey } from '../utils/ktpOcr';
+import { changeAccountPin, sanitizePin } from '../utils/auth';
 
 interface SettingsViewProps {
+  accountUsername: string;
   settings: AppSettings;
   citizens: Citizen[];
   familyCards: FamilyCard[];
@@ -39,6 +43,7 @@ interface SettingsViewProps {
   }) => void;
   onResetSeed: () => void;
   onClearAll: () => void;
+  onLogout: () => void;
 }
 
 const COLOR_OPTIONS: { value: ProductColor; label: string }[] = [
@@ -59,6 +64,7 @@ const ICON_OPTIONS: { value: ProductIcon; label: string }[] = [
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
+  accountUsername,
   settings,
   citizens,
   familyCards,
@@ -67,6 +73,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onRestoreBackup,
   onResetSeed,
   onClearAll,
+  onLogout,
 }) => {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -76,6 +83,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     ok: boolean;
     text: string;
   } | null>(null);
+  const [oldPin, setOldPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [pinMsg, setPinMsg] = useState<{ ok: boolean; text: string } | null>(
+    null
+  );
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -687,6 +700,128 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
       </form>
+
+      {/* Keamanan Akun KDKMP (Ubah PIN 6 Digit) */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-red-600" />
+            <h3 className="text-sm font-extrabold text-slate-900">
+              Keamanan Akun KDKMP (@{accountUsername})
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Keluar / Kunci Layar
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              PIN Lama (6 Digit)
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={oldPin}
+              onChange={(e) => {
+                setOldPin(sanitizePin(e.target.value));
+                setPinMsg(null);
+              }}
+              placeholder="••••••"
+              className="font-mono-nik w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              PIN Baru (6 Digit)
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={newPin}
+              onChange={(e) => {
+                setNewPin(sanitizePin(e.target.value));
+                setPinMsg(null);
+              }}
+              placeholder="••••••"
+              className="font-mono-nik w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600">
+              Konfirmasi PIN Baru
+            </label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={confirmNewPin}
+              onChange={(e) => {
+                setConfirmNewPin(sanitizePin(e.target.value));
+                setPinMsg(null);
+              }}
+              placeholder="••••••"
+              className="font-mono-nik w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold"
+            />
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={
+              oldPin.length !== 6 ||
+              newPin.length !== 6 ||
+              confirmNewPin.length !== 6
+            }
+            onClick={async () => {
+              if (newPin !== confirmNewPin) {
+                setPinMsg({
+                  ok: false,
+                  text: 'Konfirmasi PIN baru tidak cocok.',
+                });
+                return;
+              }
+              const res = await changeAccountPin(
+                accountUsername,
+                oldPin,
+                newPin
+              );
+              if (res.ok) {
+                setOldPin('');
+                setNewPin('');
+                setConfirmNewPin('');
+                setPinMsg({ ok: true, text: 'PIN 6 digit berhasil diubah!' });
+              } else {
+                setPinMsg({
+                  ok: false,
+                  text: res.error || 'Gagal mengubah PIN.',
+                });
+              }
+            }}
+            className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-40"
+          >
+            Ubah PIN 6 Digit
+          </button>
+          {pinMsg && (
+            <span
+              className={`text-xs font-semibold ${
+                pinMsg.ok ? 'text-emerald-700' : 'text-red-600'
+              }`}
+            >
+              {pinMsg.text}
+            </span>
+          )}
+        </div>
+      </div>
 
       {/* Backup & Restore */}
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
