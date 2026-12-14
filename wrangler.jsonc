@@ -1,7 +1,7 @@
 {
   "name": "kdkmp-cois",
   "main": "worker/index.ts",
-  "compatibility_date": "2026-12-01",
+  "compatibility_date": "2025-05-01",
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
