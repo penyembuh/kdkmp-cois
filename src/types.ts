@@ -68,14 +68,30 @@ export interface TransactionItem {
   total: number;
 }
 
+export type PaymentMethod = 'Tunai' | 'QRIS' | 'Transfer';
+
+export interface PosProduct {
+  id: string;
+  name: string;
+  category: string;
+  unit: string;
+  price: number;
+  stock: number;
+  sku?: string;
+}
+
 export interface Transaction {
   id: string;
+  source?: 'nik' | 'pos';
   nik: string;
   noKk?: string;
   namaPembeli: string;
   alamatPembeli: string;
   items: TransactionItem[];
   grandTotal: number;
+  paymentMethod?: PaymentMethod;
+  amountPaid?: number;
+  changeAmount?: number;
   catatan: string;
   createdAt: string; // ISO string
 }
@@ -112,6 +128,7 @@ export interface QuotaStatus {
 
 export type ActiveTab =
   | 'cek-nik'
+  | 'pos'
   | 'ringkasan'
   | 'riwayat'
   | 'warga'

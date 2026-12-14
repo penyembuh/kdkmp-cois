@@ -188,12 +188,25 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                       </p>
                     </td>
                     <td className="px-4 py-3">
-                      <p className="font-semibold text-slate-900">
-                        {tx.namaPembeli}
-                      </p>
-                      <p className="font-mono-nik text-xs text-slate-500">
-                        NIK: {formatNik(tx.nik)}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-semibold text-slate-900">
+                          {tx.namaPembeli}
+                        </p>
+                        {tx.source === 'pos' ? (
+                          <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-bold text-violet-700">
+                            POS{tx.paymentMethod ? ` • ${tx.paymentMethod}` : ''}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                            Subsidi NIK
+                          </span>
+                        )}
+                      </div>
+                      {tx.nik && (
+                        <p className="font-mono-nik text-xs text-slate-500">
+                          NIK: {formatNik(tx.nik)}
+                        </p>
+                      )}
                       {tx.noKk && (
                         <p className="font-mono-nik text-[11px] text-slate-500">
                           KK: {formatNik(tx.noKk)}

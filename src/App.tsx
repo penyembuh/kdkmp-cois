@@ -7,6 +7,7 @@ import {
   Menu,
   ScanSearch,
   Settings,
+  ShoppingCart,
   Users,
   X,
 } from 'lucide-react';
@@ -15,16 +16,19 @@ import {
   AppSettings,
   Citizen,
   FamilyCard,
+  PosProduct,
   Transaction,
 } from './types';
 import {
   createSeedTransactions,
+  DEFAULT_POS_PRODUCTS,
   DEFAULT_SETTINGS,
   migrateSettings,
   migrateTransactions,
   SEED_CITIZENS,
 } from './data/seed';
 import { CheckNikView } from './components/CheckNikView';
+import { PosView } from './components/PosView';
 import { DashboardView } from './components/DashboardView';
 import { TransactionsView } from './components/TransactionsView';
 import { CitizensView } from './components/CitizensView';
@@ -53,6 +57,7 @@ function getAccountKeys(username: string) {
     settings: `kmp_acc_${username}_settings_v1`,
     citizens: `kmp_acc_${username}_citizens_v1`,
     familyCards: `kmp_acc_${username}_family_cards_v1`,
+    posProducts: `kmp_acc_${username}_pos_products_v1`,
     transactions: `kmp_acc_${username}_transactions_v1`,
   };
 }
@@ -153,6 +158,9 @@ function MainApp({
   const [familyCards, setFamilyCards] = useState<FamilyCard[]>(() =>
     loadJson(storageKeys.familyCards, [])
   );
+  const [posProducts, setPosProducts] = useState<PosProduct[]>(() =>
+    loadJson(storageKeys.posProducts, DEFAULT_POS_PRODUCTS)
+  );
   const [transactions, setTransactions] = useState<Transaction[]>(() =>
     migrateTransactions(
       loadJson(storageKeys.transactions, createSeedTransactions())
@@ -176,6 +184,10 @@ function MainApp({
   useEffect(() => {
     localStorage.setItem(storageKeys.familyCards, JSON.stringify(familyCards));
   }, [familyCards, storageKeys.familyCards]);
+
+  useEffect(() => {
+    localStorage.setItem(storageKeys.posProducts, JSON.stringify(posProducts));
+  }, [posProducts, storageKeys.posProducts]);
 
   useEffect(() => {
     localStorage.setItem(
@@ -242,6 +254,32 @@ function MainApp({
     setFamilyCards((prev) => prev.filter((f) => f.noKk !== noKk));
   };
 
+  const handleSavePosProduct = (product: PosProduct) => {
+    setPosProducts((prev) => {
+      const exists = prev.some((p) => p.id === product.id);
+      if (exists) {
+        return prev.map((p) => (p.id === product.id ? product : p));
+      }
+      return [product, ...prev];
+    });
+  };
+
+  const handleDeletePosProduct = (id: string) => {
+    setPosProducts((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handleDeductPosStock = (
+    deductions: { productId: string; qty: number }[]
+  ) => {
+    const map = new Map(deductions.map((d) => [d.productId, d.qty]));
+    setPosProducts((prev) =>
+      prev.map((p) => {
+        const dec = map.get(p.id);
+        return dec ? { ...p, stock: Math.max(0, p.stock - dec) } : p;
+      })
+    );
+  };
+
   const handleGoToCheckNik = (nik?: string) => {
     if (nik) setPrefillNik(nik);
     setActiveTab('cek-nik');
@@ -280,7 +318,8 @@ function MainApp({
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }[] = [
-    { id: 'cek-nik', label: 'Cek NIK & Kasir', icon: ScanSearch },
+    { id: 'cek-nik', label: 'Cek NIK & Subsidi', icon: ScanSearch },
+    { id: 'pos', label: 'Kasir POS', icon: ShoppingCart },
     { id: 'ringkasan', label: 'Ringkasan', icon: BarChart3 },
     {
       id: 'riwayat',
@@ -479,6 +518,18 @@ function MainApp({
             />
           )}
 
+          {activeTab === 'pos' && (
+            <PosView
+              settings={settings}
+              posProducts={posProducts}
+              onSavePosProduct={handleSavePosProduct}
+              onDeletePosProduct={handleDeletePosProduct}
+              onDeductStock={handleDeductPosStock}
+              onAddTransaction={handleAddTransaction}
+              onShowReceipt={setReceiptTx}
+            />
+          )}
+
           {activeTab === 'ringkasan' && (
             <DashboardView
               settings={settings}
@@ -544,13 +595,15 @@ function MainApp({
 
       {/* Mobile Bottom Navigation Bar */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-1 py-1.5 backdrop-blur-xs lg:hidden">
-        <div className="grid grid-cols-6 gap-0.5">
+        <div className="grid grid-cols-7 gap-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             const shortLabel =
               item.id === 'cek-nik'
-                ? 'Kasir'
+                ? 'NIK'
+                : item.id === 'pos'
+                ? 'POS'
                 : item.id === 'ringkasan'
                 ? 'Grafik'
                 : item.id === 'riwayat'

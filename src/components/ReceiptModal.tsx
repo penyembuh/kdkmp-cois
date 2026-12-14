@@ -17,7 +17,7 @@ function buildReceiptText(tx: Transaction, settings: AppSettings): string {
     '------------------------',
     `No: ${tx.id}`,
     `Tanggal: ${formatDateTime(tx.createdAt)}`,
-    `NIK: ${formatNik(tx.nik)}`,
+    tx.nik ? `NIK: ${formatNik(tx.nik)}` : '',
     tx.noKk ? `No. KK: ${formatNik(tx.noKk)}` : '',
     `Nama: ${tx.namaPembeli}`,
     tx.alamatPembeli ? `Alamat: ${tx.alamatPembeli}` : '',
@@ -28,6 +28,10 @@ function buildReceiptText(tx: Transaction, settings: AppSettings): string {
     ),
     '------------------------',
     `*TOTAL: ${formatRupiah(tx.grandTotal)}*`,
+    tx.paymentMethod ? `Bayar (${tx.paymentMethod}): ${formatRupiah(tx.amountPaid ?? tx.grandTotal)}` : '',
+    tx.paymentMethod === 'Tunai' && typeof tx.changeAmount === 'number' && tx.changeAmount > 0
+      ? `Kembalian: ${formatRupiah(tx.changeAmount)}`
+      : '',
     tx.catatan ? `Catatan: ${tx.catatan}` : '',
     `Terima kasih telah berbelanja di ${settings.koperasiName}.`,
   ];
@@ -105,12 +109,14 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
                 {formatDateTime(transaction.createdAt)}
               </span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">NIK</span>
-              <span className="font-mono-nik font-semibold text-slate-900">
-                {formatNik(transaction.nik)}
-              </span>
-            </div>
+            {transaction.nik && (
+              <div className="flex justify-between">
+                <span className="text-slate-500">NIK</span>
+                <span className="font-mono-nik font-semibold text-slate-900">
+                  {formatNik(transaction.nik)}
+                </span>
+              </div>
+            )}
             {transaction.noKk && (
               <div className="flex justify-between">
                 <span className="text-slate-500">No. KK</span>
@@ -160,6 +166,30 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
               {formatRupiah(transaction.grandTotal)}
             </span>
           </div>
+
+          {transaction.paymentMethod && (
+            <div className="mt-2 space-y-1 border-t border-dashed border-slate-200 pt-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-500">
+                  Pembayaran ({transaction.paymentMethod})
+                </span>
+                <span className="font-semibold text-slate-900">
+                  {formatRupiah(
+                    transaction.amountPaid ?? transaction.grandTotal
+                  )}
+                </span>
+              </div>
+              {transaction.paymentMethod === 'Tunai' &&
+                typeof transaction.changeAmount === 'number' && (
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Kembalian</span>
+                    <span className="font-bold text-emerald-700">
+                      {formatRupiah(transaction.changeAmount)}
+                    </span>
+                  </div>
+                )}
+            </div>
+          )}
 
           {transaction.catatan && (
             <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600">

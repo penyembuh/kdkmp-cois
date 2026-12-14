@@ -1,4 +1,77 @@
-import { AppSettings, Citizen, ProductRule, Transaction } from '../types';
+import {
+  AppSettings,
+  Citizen,
+  PosProduct,
+  ProductRule,
+  Transaction,
+} from '../types';
+
+export const DEFAULT_POS_PRODUCTS: PosProduct[] = [
+  {
+    id: 'pos-telur',
+    name: 'Telur Ayam Negeri',
+    category: 'Sembako',
+    unit: 'kg',
+    price: 28000,
+    stock: 40,
+  },
+  {
+    id: 'pos-tepung',
+    name: 'Tepung Terigu 1 kg',
+    category: 'Sembako',
+    unit: 'bungkus',
+    price: 12000,
+    stock: 30,
+  },
+  {
+    id: 'pos-mie',
+    name: 'Mie Instan Goreng/Kuah',
+    category: 'Makanan',
+    unit: 'bungkus',
+    price: 3500,
+    stock: 120,
+  },
+  {
+    id: 'pos-kopi',
+    name: 'Kopi Sachet Renteng',
+    category: 'Minuman',
+    unit: 'renteng',
+    price: 15000,
+    stock: 25,
+  },
+  {
+    id: 'pos-teh',
+    name: 'Teh Celup Kotak',
+    category: 'Minuman',
+    unit: 'kotak',
+    price: 7500,
+    stock: 35,
+  },
+  {
+    id: 'pos-galon',
+    name: 'Air Mineral Galon Isi Ulang',
+    category: 'Minuman',
+    unit: 'galon',
+    price: 6000,
+    stock: 50,
+  },
+  {
+    id: 'pos-sabun',
+    name: 'Sabun Cuci Piring 700ml',
+    category: 'Kebutuhan Rumah',
+    unit: 'pouch',
+    price: 14000,
+    stock: 20,
+  },
+  {
+    id: 'pos-garam',
+    name: 'Garam Beryodium 250g',
+    category: 'Bumbu',
+    unit: 'bungkus',
+    price: 3000,
+    stock: 45,
+  },
+];
 
 export const DEFAULT_PRODUCTS: ProductRule[] = [
   {
