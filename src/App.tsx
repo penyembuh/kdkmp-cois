@@ -304,7 +304,13 @@ function MainApp({
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="relative min-h-screen bg-slate-50 text-slate-900">
+      {/* Subtle Koperasi Merah Putih watermark background across main workspace */}
+      <div
+        className="pointer-events-none fixed inset-0 z-0 bg-cover bg-center bg-no-repeat opacity-[0.07]"
+        style={{ backgroundImage: "url('/kmp-bg.jpg')" }}
+      />
+      <div className="relative z-10">
       {/* Top Merah-Putih Accent Bar */}
       <div className="h-1.5 w-full bg-linear-to-r from-red-700 via-red-600 to-red-500" />
 
@@ -580,6 +586,7 @@ function MainApp({
         settings={settings}
         onClose={() => setReceiptTx(null)}
       />
+      </div>
     </div>
   );
 }

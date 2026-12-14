@@ -95,25 +95,31 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <div className="h-1.5 w-full bg-linear-to-r from-red-700 via-red-600 to-red-500" />
+    <div
+      className="relative min-h-screen bg-slate-900 bg-cover bg-center bg-no-repeat text-slate-900"
+      style={{ backgroundImage: "url('/kmp-bg.jpg')" }}
+    >
+      {/* Soft Merah-Putih atmospheric overlay so card & header stay super crisp */}
+      <div className="pointer-events-none absolute inset-0 bg-linear-to-b from-red-950/60 via-slate-900/45 to-red-950/65 backdrop-blur-[1.5px]" />
 
-      <div className="mx-auto flex min-h-[calc(100vh-6px)] max-w-md flex-col justify-center px-4 py-10">
+      <div className="relative z-10 h-1.5 w-full bg-linear-to-r from-red-700 via-red-500 to-white" />
+
+      <div className="relative z-10 mx-auto flex min-h-[calc(100vh-6px)] max-w-md flex-col justify-center px-4 py-10">
         {/* Brand Header */}
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-600 text-lg font-extrabold text-white shadow-md shadow-red-600/20">
+          <div className="mx-auto mb-3 flex h-15 w-15 items-center justify-center rounded-2xl bg-red-600 text-lg font-extrabold text-white ring-4 ring-white/30 shadow-xl shadow-red-950/40">
             KMP
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          <h1 className="text-2xl font-extrabold tracking-tight text-white drop-shadow-sm">
             Koperasi Merah Putih
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm font-medium text-white/90 drop-shadow-xs">
             Sistem Cek NIK, Scan KTP/KK &amp; Kuota Sembako
           </p>
         </div>
 
         {/* Auth Card */}
-        <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-slate-200/60">
+        <div className="overflow-hidden rounded-3xl border border-white/60 bg-white/95 shadow-2xl shadow-slate-950/40 backdrop-blur-md">
           {/* Tabs */}
           <div className="grid grid-cols-2 border-b border-slate-100 bg-slate-50/70 p-1.5">
             <button
@@ -324,8 +330,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
           </form>
         </div>
 
-        <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-xs text-slate-400">
-          <ShieldCheck className="h-4 w-4 text-emerald-600" />
+        <p className="mt-5 flex items-center justify-center gap-1.5 rounded-full bg-slate-950/45 px-4 py-2 text-center text-xs font-medium text-white/90 backdrop-blur-xs">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-400" />
           PIN diamankan dengan enkripsi SHA-256 lokal &amp; data terpisah per
           akun KDKMP
         </p>
