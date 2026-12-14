@@ -35,6 +35,7 @@ import { CitizensView } from './components/CitizensView';
 import { FamilyCardsView } from './components/FamilyCardsView';
 import { SettingsView } from './components/SettingsView';
 import { ReceiptModal } from './components/ReceiptModal';
+import { DailyClosingModal } from './components/DailyClosingModal';
 import { ScanDocType } from './components/KtpScannerModal';
 import { RemoteCameraPage } from './components/RemoteCameraPage';
 import { AuthGate } from './components/AuthGate';
@@ -172,6 +173,7 @@ function MainApp({
     null
   );
   const [receiptTx, setReceiptTx] = useState<Transaction | null>(null);
+  const [dailyClosingOpen, setDailyClosingOpen] = useState(false);
 
   useEffect(() => {
     localStorage.setItem(storageKeys.settings, JSON.stringify(settings));
@@ -290,11 +292,13 @@ function MainApp({
     settings?: AppSettings;
     citizens?: Citizen[];
     familyCards?: FamilyCard[];
+    posProducts?: PosProduct[];
     transactions?: Transaction[];
   }) => {
     if (payload.settings) setSettings(migrateSettings(payload.settings));
     if (payload.citizens) setCitizens(payload.citizens);
     if (payload.familyCards) setFamilyCards(payload.familyCards);
+    if (payload.posProducts) setPosProducts(payload.posProducts);
     if (payload.transactions)
       setTransactions(migrateTransactions(payload.transactions));
   };
@@ -537,6 +541,7 @@ function MainApp({
               familyCards={familyCards}
               transactions={transactions}
               onGoToCheckNik={handleGoToCheckNik}
+              onOpenDailyClosing={() => setDailyClosingOpen(true)}
               onShowReceipt={setReceiptTx}
             />
           )}
@@ -582,6 +587,7 @@ function MainApp({
               settings={settings}
               citizens={citizens}
               familyCards={familyCards}
+              posProducts={posProducts}
               transactions={transactions}
               onSaveSettings={setSettings}
               onRestoreBackup={handleRestoreBackup}
@@ -638,6 +644,14 @@ function MainApp({
         transaction={receiptTx}
         settings={settings}
         onClose={() => setReceiptTx(null)}
+      />
+
+      <DailyClosingModal
+        open={dailyClosingOpen}
+        accountUsername={account.username}
+        settings={settings}
+        transactions={transactions}
+        onClose={() => setDailyClosingOpen(false)}
       />
       </div>
     </div>

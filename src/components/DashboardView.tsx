@@ -1,5 +1,13 @@
 import React, { useMemo } from 'react';
-import { ArrowRight, BarChart3, FileText, Receipt, TrendingUp, Users } from 'lucide-react';
+import {
+  ArrowRight,
+  BarChart3,
+  ClipboardCheck,
+  FileText,
+  Receipt,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
 import { AppSettings, Citizen, FamilyCard, Transaction } from '../types';
 import {
   formatDateTime,
@@ -16,6 +24,7 @@ interface DashboardViewProps {
   familyCards: FamilyCard[];
   transactions: Transaction[];
   onGoToCheckNik: (nik?: string) => void;
+  onOpenDailyClosing: () => void;
   onShowReceipt: (tx: Transaction) => void;
 }
 
@@ -25,6 +34,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   familyCards,
   transactions,
   onGoToCheckNik,
+  onOpenDailyClosing,
   onShowReceipt,
 }) => {
   const activeProducts = useMemo(
@@ -115,13 +125,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             ini.
           </p>
         </div>
-        <button
-          onClick={() => onGoToCheckNik()}
-          className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-red-700"
-        >
-          Cek NIK Baru
-          <ArrowRight className="h-4 w-4" />
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={onOpenDailyClosing}
+            className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800"
+          >
+            <ClipboardCheck className="h-4 w-4 text-emerald-400" />
+            Tutup Kasir Hari Ini
+          </button>
+          <button
+            onClick={() => onGoToCheckNik()}
+            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-red-700"
+          >
+            Cek NIK Baru
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Top Overview KPIs */}

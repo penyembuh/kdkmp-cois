@@ -17,6 +17,7 @@ import {
   AppSettings,
   Citizen,
   FamilyCard,
+  PosProduct,
   ProductColor,
   ProductIcon,
   ProductRule,
@@ -33,12 +34,14 @@ interface SettingsViewProps {
   settings: AppSettings;
   citizens: Citizen[];
   familyCards: FamilyCard[];
+  posProducts: PosProduct[];
   transactions: Transaction[];
   onSaveSettings: (next: AppSettings) => void;
   onRestoreBackup: (payload: {
     settings?: AppSettings;
     citizens?: Citizen[];
     familyCards?: FamilyCard[];
+    posProducts?: PosProduct[];
     transactions?: Transaction[];
   }) => void;
   onResetSeed: () => void;
@@ -68,6 +71,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   citizens,
   familyCards,
+  posProducts,
   transactions,
   onSaveSettings,
   onRestoreBackup,
@@ -166,6 +170,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             : undefined,
           familyCards: Array.isArray(parsed.familyCards)
             ? parsed.familyCards
+            : undefined,
+          posProducts: Array.isArray(parsed.posProducts)
+            ? parsed.posProducts
             : undefined,
           transactions: Array.isArray(parsed.transactions)
             ? parsed.transactions
@@ -846,7 +853,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button
             type="button"
             onClick={() =>
-              exportBackupJson({ settings, citizens, familyCards, transactions })
+              exportBackupJson({
+                settings,
+                citizens,
+                familyCards,
+                posProducts,
+                transactions,
+              })
             }
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >

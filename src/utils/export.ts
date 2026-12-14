@@ -1,4 +1,10 @@
-import { AppSettings, Citizen, FamilyCard, Transaction } from '../types';
+import {
+  AppSettings,
+  Citizen,
+  FamilyCard,
+  PosProduct,
+  Transaction,
+} from '../types';
 import { formatDateTime } from './quota';
 import { sanitizeNik } from './nik';
 
@@ -204,6 +210,7 @@ export function exportBackupJson(data: {
   settings: AppSettings;
   citizens: Citizen[];
   familyCards?: FamilyCard[];
+  posProducts?: PosProduct[];
   transactions: Transaction[];
 }) {
   const payload = {

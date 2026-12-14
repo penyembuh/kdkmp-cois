@@ -1,6 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Banknote,
+  Camera,
   CheckCircle2,
   CreditCard,
   Minus,
@@ -10,6 +12,7 @@ import {
   Printer,
   QrCode,
   Save,
+  ScanBarcode,
   Search,
   ShoppingCart,
   Trash2,
@@ -42,6 +45,7 @@ interface CatalogItem {
   unit: string;
   price: number;
   stock: number | null; // null for unlimited / settings sembako
+  sku?: string;
   isCustomPos: boolean;
   rawPos?: PosProduct;
 }
@@ -65,6 +69,13 @@ export const PosView: React.FC<PosViewProps> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Barcode scanner state (USB input + Camera BarcodeDetector)
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [camScannerOpen, setCamScannerOpen] = useState(false);
+  const [camScannerError, setCamScannerError] = useState<string | null>(null);
+  const barcodeVideoRef = useRef<HTMLVideoElement>(null);
+  const barcodeStreamRef = useRef<MediaStream | null>(null);
+
   // Add/Edit POS product modal
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -73,6 +84,7 @@ export const PosView: React.FC<PosViewProps> = ({
   const [prodUnit, setProdUnit] = useState('pcs');
   const [prodPrice, setProdPrice] = useState('10000');
   const [prodStock, setProdStock] = useState('20');
+  const [prodSku, setProdSku] = useState('');
 
   const catalog: CatalogItem[] = useMemo(() => {
     const sembakoItems: CatalogItem[] = settings.products
@@ -96,12 +108,121 @@ export const PosView: React.FC<PosViewProps> = ({
       unit: p.unit || 'pcs',
       price: p.price,
       stock: p.stock,
+      sku: p.sku,
       isCustomPos: true,
       rawPos: p,
     }));
 
     return [...sembakoItems, ...storeItems];
   }, [settings.products, posProducts]);
+
+  const lowStockItems = useMemo(
+    () => posProducts.filter((p) => p.stock <= 5),
+    [posProducts]
+  );
+
+  const handleBarcodeLookup = (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
+    const found = catalog.find(
+      (item) =>
+        (item.sku && item.sku.toLowerCase() === code.toLowerCase()) ||
+        item.id.toLowerCase() === code.toLowerCase()
+    );
+    if (found) {
+      updateCart(found.id, 1);
+      setToastMsg(`Barcode terbaca: +1 ${found.name}`);
+      setBarcodeInput('');
+    } else {
+      setErrorMsg(
+        `Barcode "${code}" belum terdaftar. Klik "+ Tambah Barang POS" untuk mendaftarkannya.`
+      );
+      setBarcodeInput('');
+    }
+  };
+
+  // Camera barcode scanner lifecycle
+  useEffect(() => {
+    if (!camScannerOpen) {
+      if (barcodeStreamRef.current) {
+        barcodeStreamRef.current.getTracks().forEach((t) => t.stop());
+        barcodeStreamRef.current = null;
+      }
+      return;
+    }
+
+    let stopped = false;
+    let rafId = 0;
+
+    const start = async () => {
+      setCamScannerError(null);
+      const BarcodeDetectorCtor = (
+        window as unknown as {
+          BarcodeDetector?: new (opts?: { formats?: string[] }) => {
+            detect: (
+              source: HTMLVideoElement
+            ) => Promise<Array<{ rawValue?: string }>>;
+          };
+        }
+      ).BarcodeDetector;
+
+      if (!BarcodeDetectorCtor) {
+        setCamScannerError(
+          'Browser ini belum mendukung scan barcode kamera bawaan (gunakan Chrome di Android/Desktop atau gunakan USB Barcode Scanner di kolom sebelah kiri).'
+        );
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false,
+        });
+        if (stopped) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        barcodeStreamRef.current = stream;
+        const video = barcodeVideoRef.current;
+        if (!video) return;
+        video.srcObject = stream;
+        await video.play();
+
+        const detector = new BarcodeDetectorCtor({
+          formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'upc_e', 'qr_code'],
+        });
+
+        const tick = async () => {
+          if (stopped || !barcodeVideoRef.current) return;
+          try {
+            const barcodes = await detector.detect(barcodeVideoRef.current);
+            const first = barcodes.find((b) => b.rawValue)?.rawValue;
+            if (first) {
+              setCamScannerOpen(false);
+              handleBarcodeLookup(first);
+              return;
+            }
+          } catch {
+            // ignore frame errors
+          }
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+      } catch {
+        setCamScannerError('Kamera tidak dapat diakses. Periksa izin kamera.');
+      }
+    };
+
+    start();
+    return () => {
+      stopped = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (barcodeStreamRef.current) {
+        barcodeStreamRef.current.getTracks().forEach((t) => t.stop());
+        barcodeStreamRef.current = null;
+      }
+    };
+  }, [camScannerOpen]);
 
   const categories = useMemo(() => {
     const set = new Set<string>(['Semua']);
@@ -239,6 +360,7 @@ export const PosView: React.FC<PosViewProps> = ({
     setProdUnit('pcs');
     setProdPrice('10000');
     setProdStock('20');
+    setProdSku('');
     setModalOpen(true);
   };
 
@@ -249,6 +371,7 @@ export const PosView: React.FC<PosViewProps> = ({
     setProdUnit(p.unit);
     setProdPrice(String(p.price));
     setProdStock(String(p.stock));
+    setProdSku(p.sku || '');
     setModalOpen(true);
   };
 
@@ -262,6 +385,7 @@ export const PosView: React.FC<PosViewProps> = ({
       unit: prodUnit.trim() || 'pcs',
       price: Math.max(0, Number(prodPrice) || 0),
       stock: Math.max(0, Number(prodStock) || 0),
+      sku: prodSku.trim() || undefined,
     });
     setModalOpen(false);
   };
@@ -305,9 +429,49 @@ export const PosView: React.FC<PosViewProps> = ({
         </div>
       )}
 
+      {lowStockItems.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+          <span>
+            Stok menipis:{' '}
+            {lowStockItems
+              .map((p) => `${p.name} (sisa ${p.stock})`)
+              .join(', ')}
+          </span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         {/* Left: Product Grid */}
         <div className="space-y-4 xl:col-span-7">
+          {/* Barcode Scanner Bar (USB Scanner + Camera) */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleBarcodeLookup(barcodeInput);
+            }}
+            className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs"
+          >
+            <div className="relative min-w-[200px] flex-1">
+              <ScanBarcode className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-red-500" />
+              <input
+                type="text"
+                value={barcodeInput}
+                onChange={(e) => setBarcodeInput(e.target.value)}
+                placeholder="Scan barcode (USB Scanner) atau ketik kode lalu Enter..."
+                className="font-mono-nik w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pr-3 pl-10 text-xs font-bold text-slate-900 placeholder:font-sans placeholder:font-normal focus:border-red-500 focus:bg-white focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setCamScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              Scan Barcode
+            </button>
+          </form>
+
           {/* Search + Category Pills */}
           <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
             <div className="relative">
@@ -731,6 +895,19 @@ export const PosView: React.FC<PosViewProps> = ({
                 </div>
               </div>
 
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  Kode Barcode / SKU (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={prodSku}
+                  onChange={(e) => setProdSku(e.target.value)}
+                  placeholder="Contoh: 8991002101234"
+                  className="font-mono-nik w-full rounded-xl border border-slate-200 px-3.5 py-2 text-sm font-semibold"
+                />
+              </div>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -747,6 +924,50 @@ export const PosView: React.FC<PosViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Camera Barcode Scanner Modal */}
+      {camScannerOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <ScanBarcode className="h-5 w-5 text-red-600" />
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Scan Barcode Barang
+                </h3>
+              </div>
+              <button
+                onClick={() => setCamScannerOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-5">
+              {camScannerError ? (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-800">
+                  {camScannerError}
+                </p>
+              ) : (
+                <div className="relative overflow-hidden rounded-xl bg-slate-950 aspect-[4/3]">
+                  <video
+                    ref={barcodeVideoRef}
+                    playsInline
+                    muted
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                    <div className="h-24 w-[78%] rounded-xl border-2 border-dashed border-red-400 shadow-[0_0_0_9999px_rgba(15,23,42,0.45)]" />
+                  </div>
+                </div>
+              )}
+              <p className="mt-3 text-center text-xs text-slate-500">
+                Arahkan kamera ke barcode kemasan produk — barang akan langsung
+                masuk ke keranjang.
+              </p>
+            </div>
           </div>
         </div>
       )}

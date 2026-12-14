@@ -20,6 +20,9 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   onShowReceipt,
 }) => {
   const [query, setQuery] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'nik' | 'pos'>(
+    'all'
+  );
   const [productFilter, setProductFilter] = useState<string>('all');
   const [dateFilter, setDateFilter] = useState('');
 
@@ -32,6 +35,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     const q = query.trim().toLowerCase();
     return [...transactions]
       .filter((t) => {
+        if (sourceFilter === 'pos' && t.source !== 'pos') return false;
+        if (sourceFilter === 'nik' && t.source === 'pos') return false;
         if (
           productFilter !== 'all' &&
           getProductQtyInTx(t, productFilter) <= 0
@@ -55,7 +60,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
-  }, [transactions, query, productFilter, dateFilter]);
+  }, [transactions, query, sourceFilter, productFilter, dateFilter]);
 
   const totalRevenue = useMemo(
     () => filtered.reduce((sum, t) => sum + t.grandTotal, 0),
@@ -104,6 +109,28 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             placeholder="Cari NIK, nama, alamat, atau no. transaksi..."
             className="w-full rounded-xl border border-slate-200 py-2 pr-3 pl-10 text-sm focus:border-red-500 focus:outline-none"
           />
+        </div>
+
+        <div className="flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
+          {(
+            [
+              ['all', 'Semua Jenis'],
+              ['nik', 'Subsidi NIK'],
+              ['pos', 'Kasir POS'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              onClick={() => setSourceFilter(val)}
+              className={`rounded-lg px-3 py-1.5 transition ${
+                sourceFilter === val
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         <div className="flex flex-wrap rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-semibold">
